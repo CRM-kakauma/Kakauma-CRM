@@ -107,6 +107,8 @@ export function TriggerFilter({
       "Método",
     );
   if (fact === "CHECKOUT_ABANDONED") return <CheckoutFilter value={value} onChange={onChange} />;
+  if (fact === "PURCHASE_PAID" || fact === "RENEWAL_PAID" || fact.startsWith("FULFILLMENT_"))
+    return <PotsFilter value={value} onChange={onChange} />;
   if (fact === "RISK_CHANGED") return pick("to", entries(RISK_LABEL), "Quando o risco passar a");
   if (fact === "LIFECYCLE_CHANGED")
     return pick("to", entries(LIFECYCLE_LABEL), "Quando a etapa passar a");
@@ -118,6 +120,48 @@ export function TriggerFilter({
     );
   }
   return null;
+}
+
+/**
+ * Purchases and deliveries of an order with N pots. The fact carries "pots" (counted from
+ * the order's offer: "3 potes" in its name, or the offer quantity), so the flow matches on it.
+ */
+function PotsFilter({
+  value,
+  onChange,
+}: {
+  value: Record<string, unknown>;
+  onChange: (v: Record<string, unknown>) => void;
+}) {
+  const current = typeof value["pots"] === "number" ? String(value["pots"]) : "any";
+  return (
+    <div className="grid gap-1.5">
+      <Label>Potes no pedido</Label>
+      <Select
+        value={current}
+        onValueChange={(v) => {
+          const { pots: _, ...rest } = value;
+          onChange(v === "any" ? rest : { ...rest, pots: Number(v) });
+        }}
+      >
+        <SelectTrigger>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="any">qualquer quantidade</SelectItem>
+          {[1, 2, 3, 4, 5, 6, 9, 12].map((n) => (
+            <SelectItem key={n} value={String(n)}>
+              {n === 1 ? "1 pote" : `${n} potes`}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p className="text-[11px] leading-snug text-muted-foreground">
+        Contado pela oferta do pedido (ex.: “Kit 3 potes” = 3). Pedido com outra quantidade não
+        entra.
+      </p>
+    </div>
+  );
 }
 
 /**

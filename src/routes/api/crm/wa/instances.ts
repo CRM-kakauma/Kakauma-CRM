@@ -173,6 +173,27 @@ export const Route = createFileRoute("/api/crm/wa/instances")({
               if (s.error) return out({ error: "database", message: s.error.message }, 500);
               return out({ ok: true, chats: r.messages.length });
             }
+            case "flows": {
+              // this number also sends the flows' messages (split with the main one)
+              const on = (b as { on?: unknown }).on === true;
+              if (!name) return out({ error: "invalid_request" }, 400);
+              const r = await crmRpc("crm_wa_set_flows", {
+                p_name: name,
+                p_on: on,
+                p_actor: a.session.email,
+              });
+              if (r.error)
+                return out(
+                  {
+                    error: "database",
+                    message: r.error.message.includes("crm_wa_set_flows")
+                      ? "Rode a atualização do Supabase (0057) para usar mais números nos fluxos."
+                      : r.error.message,
+                  },
+                  500,
+                );
+              return out({ ok: true });
+            }
             case "logout": {
               const r = await wa.waLogout(a.cfg, name);
               if (!r.ok) return out({ error: "evolution", message: r.error }, 502);

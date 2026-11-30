@@ -384,7 +384,8 @@ function Inbox({ me }: { me: Me }) {
       />
       {managing && (
         <ManageDialog
-          instance={managing}
+          // the fresh row after each change (flows switch, name, state)
+          instance={instances.find((i) => i.name === managing.name) ?? managing}
           canDelete={!!inst.data?.can_delete}
           onClose={() => setManaging(null)}
           onChanged={refreshAll}
@@ -1434,7 +1435,11 @@ function ManageDialog({
           <DialogDescription>
             {instance.number ? formatPhone(instance.number) : "Sem número ainda"} ·{" "}
             {STATE_LABEL[instance.state ?? ""] ?? instance.state}
-            {instance.flows && " · número usado pelos fluxos"}
+            {instance.flows
+              ? " · número principal dos fluxos"
+              : instance.send_flows
+                ? " · também envia os fluxos"
+                : ""}
           </DialogDescription>
         </DialogHeader>
         {qr ? (
@@ -1480,6 +1485,19 @@ function ManageDialog({
                 />
               ))}
             </div>
+            <FlowsToggle
+              instance={instance}
+              busy={busy !== null}
+              onToggle={(on) =>
+                void act(
+                  "flows",
+                  { on },
+                  on
+                    ? "Este número agora também envia os fluxos"
+                    : "Este número não envia mais os fluxos",
+                )
+              }
+            />
             <div className="grid gap-2 sm:grid-cols-2">
               <Button variant="outline" onClick={() => setQr(true)}>
                 <QrCode className="size-4" />{" "}
@@ -1602,5 +1620,56 @@ function NewChatDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** "Usar nos envios dos fluxos": the flows' WhatsApp messages are split among these numbers. */
+function FlowsToggle({
+  instance,
+  busy,
+  onToggle,
+}: {
+  instance: WaInstance;
+  busy: boolean;
+  onToggle: (on: boolean) => void;
+}) {
+  if (instance.flows)
+    return (
+      <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+        <strong className="text-foreground">Número principal dos fluxos.</strong> Sempre envia as
+        mensagens de WhatsApp dos fluxos e disparos. Os números com “Usar nos envios dos fluxos”
+        ligado dividem os envios com ele.
+      </p>
+    );
+  const on = !!instance.send_flows;
+  return (
+    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3">
+      <input
+        type="checkbox"
+        className="mt-0.5 size-4 accent-primary"
+        checked={on}
+        disabled={busy}
+        onChange={(e) => {
+          const next = e.target.checked;
+          if (
+            next &&
+            !confirm(
+              `Usar ${instance.label} nos envios dos fluxos? As mensagens de WhatsApp dos fluxos e disparos passam a se dividir entre os números (cada cliente fica sempre no mesmo número).`,
+            )
+          )
+            return;
+          onToggle(next);
+        }}
+      />
+      <span className="text-sm">
+        <span className="font-medium">Usar nos envios dos fluxos</span>
+        <span className="mt-0.5 block text-xs text-muted-foreground">
+          Divide as mensagens de WhatsApp dos fluxos e disparos com o número principal. Cada cliente
+          recebe sempre pelo mesmo número (quem já conversa com um número continua nele); se um
+          número estiver desconectado, a mensagem sai pelo outro. As respostas aparecem aqui, na
+          conversa do número que enviou.
+        </span>
+      </span>
+    </label>
   );
 }

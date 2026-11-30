@@ -182,6 +182,24 @@ async function utmNames(rpc: Rpc, msgs: ClaimedMessage[]) {
   return { flows, templates };
 }
 
+/**
+ * WhatsApp numbers (Evolution instances) that send the flows, in the order to try them for this
+ * customer: the main one (EVOLUTION_INSTANCE) plus the ones marked "Usar nos envios dos fluxos".
+ * Without the database function (update not run yet) only the main number.
+ */
+export async function flowNumbers(rpc: Rpc, customerId: unknown, main: string): Promise<string[]> {
+  const r = await rpc("crm_wa_flow_instances", { p_customer: customerId ?? null, p_main: main });
+  const list =
+    !r.error && Array.isArray(r.data)
+      ? (r.data as unknown[]).filter((x) => typeof x === "string")
+      : [];
+  return list.length ? (list as string[]) : [main];
+}
+
+/** The number itself is unusable (disconnected / removed): the message may go by another one. */
+export const numberDown = (r: { httpStatus: number | null; error?: string | undefined }) =>
+  r.httpStatus === 404 || /desconectado/i.test(r.error ?? "");
+
 export async function runMessages(rpc: Rpc, opts: MessageOptions = {}) {
   // never holds up the queue (e.g. the database update with this function not applied yet)
   const fallbacks = await runRcsFallbacks(rpc, opts).catch((e: Error) => {
@@ -378,9 +396,18 @@ export async function runMessages(rpc: Rpc, opts: MessageOptions = {}) {
         await complete("SKIPPED", null, "invalid_phone");
         continue;
       }
-      const sent = await evolutionSend(opts.evolution, to, rendered);
+      // the numbers that send the flows: this customer's own first, the others only if it is down
+      const pool = await flowNumbers(rpc, m.customer["customer_id"], opts.evolution.instance);
+      let instance = pool[0]!;
+      let sent = await evolutionSend({ ...opts.evolution, instance }, to, rendered);
+      for (const other of pool.slice(1)) {
+        if (sent.ok || !numberDown(sent)) break;
+        instance = other;
+        sent = await evolutionSend({ ...opts.evolution, instance }, to, rendered);
+      }
       const result = {
         provider: "evolution",
+        instance,
         to,
         // same field as the official API: the webhook statuses find the message by it
         ...(sent.id ? { wamid: sent.id } : {}),

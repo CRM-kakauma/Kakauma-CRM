@@ -10,7 +10,10 @@ export interface WaInstance {
   state: string | null;
   unread: number;
   chats: number;
+  /** the main number of the flows (EVOLUTION_INSTANCE): always sends them */
   flows?: boolean;
+  /** this number also sends the flows' messages ("Usar nos envios dos fluxos") */
+  send_flows?: boolean;
   error?: string;
 }
 

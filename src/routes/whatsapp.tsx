@@ -534,6 +534,26 @@ function ChatPane({
     );
   }, [older, msgs.data]);
 
+  // own messages still with the clock after a minute: ask Evolution for their status (once per chat)
+  const statusAsked = useRef<string | null>(null);
+  useEffect(() => {
+    if (!chat || statusAsked.current === chatId) return;
+    const stuck = (msgs.data?.messages ?? []).some(
+      (m) =>
+        m.from_me &&
+        (!m.status || m.status === "pending") &&
+        Date.now() - new Date(m.at).getTime() > 60_000,
+    );
+    if (!stuck) return;
+    statusAsked.current = chatId;
+    void waFetch("messages", { chat: chatId, action: "history", page: 1 })
+      .then(() => {
+        void msgs.refetch();
+        onChanged();
+      })
+      .catch(() => null);
+  }, [chat, chatId, msgs, onChanged]);
+
   // reading it here marks it read (also blue ticks on the customer's phone)
   useEffect(() => {
     if (chat && chat.unread > 0 && canSend)

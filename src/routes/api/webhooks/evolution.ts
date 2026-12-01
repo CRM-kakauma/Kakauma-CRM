@@ -64,6 +64,24 @@ export const Route = createFileRoute("/api/webhooks/evolution")({
               p_history: false,
             });
             if (r.error) console.error("[crm] whatsapp inbox", r.error.message);
+            else if (wa.statuses.length)
+              // statuses only (no customer data): did they find their message?
+              console.log("[crm] whatsapp status", {
+                instance: wa.instance,
+                statuses: wa.statuses.map((x) => x.status).join(","),
+                ...((r.data ?? {}) as Record<string, unknown>),
+              });
+          } else {
+            const ev = (body ?? {}) as { event?: unknown };
+            if (
+              String(ev.event ?? "")
+                .toLowerCase()
+                .includes("update")
+            )
+              console.log("[crm] whatsapp update ignored", {
+                event: ev.event,
+                keys: Object.keys(((ev as { data?: unknown }).data ?? {}) as object).join(","),
+              });
           }
         } catch (e) {
           console.error("[crm] whatsapp inbox", e);

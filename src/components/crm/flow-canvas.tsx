@@ -7,6 +7,8 @@ import {
   FlaskConical,
   GitBranch,
   Hourglass,
+  ImageDown,
+  Loader2,
   LogOut,
   Maximize2,
   Minus,
@@ -34,6 +36,8 @@ import {
   type NodeType,
 } from "@/lib/crm-flows";
 import { cn } from "@/lib/utils";
+import { downloadBlob, elementToPng, fileSlug } from "@/lib/export-png";
+import { toast } from "sonner";
 
 export const NODE_ICON: Record<NodeType, typeof Zap> = {
   trigger: Zap,
@@ -65,6 +69,8 @@ interface CanvasProps {
   stats?: Record<string, NodeStats> | undefined;
   /** simulation: nodes and "id:handle" outputs the customer goes through */
   path?: { nodes: Set<string>; outs: Set<string> } | null;
+  /** name of the flow: title of the exported PNG and its file name */
+  exportTitle?: string | undefined;
 }
 
 export function FlowCanvas(props: CanvasProps) {
@@ -93,6 +99,27 @@ export function FlowCanvas(props: CanvasProps) {
     const b = box.current;
     if (b) b.scrollLeft = Math.max(0, (b.scrollWidth - b.clientWidth) / 2);
   }, [zoom]);
+  const [exporting, setExporting] = useState(false);
+  /** The whole flow (not only what fits on the screen) as a PNG file. */
+  const exportPng = async () => {
+    const content = inner.current?.firstElementChild as HTMLElement | null;
+    if (!content) return;
+    setExporting(true);
+    try {
+      const title = props.exportTitle?.trim() || "Fluxo";
+      const day = new Date().toLocaleDateString("pt-BR");
+      const blob = await elementToPng(content, {
+        title,
+        subtitle: `Kakauma CRM · ${day}`,
+        background: "#f6f7f9",
+      });
+      downloadBlob(blob, `${fileSlug(title)}.png`);
+    } catch (e) {
+      toast.error("Não foi possível exportar", { description: (e as Error).message });
+    } finally {
+      setExporting(false);
+    }
+  };
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const root = props.graph.nodes.find((n) => n.type === "trigger");
 
@@ -151,6 +178,23 @@ export function FlowCanvas(props: CanvasProps) {
           title="Ajustar à tela"
         >
           <Maximize2 className="size-3.5" />
+        </Button>
+        <span className="mx-0.5 h-4 w-px bg-border" />
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-7 gap-1 px-2 text-xs"
+          onClick={() => void exportPng()}
+          disabled={exporting}
+          aria-label="Exportar imagem PNG do fluxo"
+          title="Baixar o fluxo inteiro como imagem PNG"
+        >
+          {exporting ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <ImageDown className="size-3.5" />
+          )}
+          PNG
         </Button>
       </div>
     </div>
@@ -272,6 +316,7 @@ function AddButton({ onPick }: { onPick: (t: NodeType) => void }) {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
+          data-export="hide"
           className="flex size-6 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-colors hover:border-primary hover:text-primary"
           aria-label="Adicionar etapa aqui"
         >

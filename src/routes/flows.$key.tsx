@@ -529,6 +529,7 @@ function Builder({ me, initial, isNew }: { me: Me; initial: FlowDoc; isNew: bool
                 problem={(n) => nodeProblem(n, tplMap)}
                 stats={nodeStats}
                 path={simOpen ? path : null}
+                exportTitle={settings.name}
               />
               {errors !== null && (
                 <div

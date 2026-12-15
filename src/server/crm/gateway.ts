@@ -17,6 +17,7 @@ export const RPC_PERMISSIONS: Record<string, { role: Role; actor?: true }> = {
   crm_search_customers: { role: "viewer" },
   crm_list_segments: { role: "viewer" },
   crm_segment_contacts: { role: "viewer" },
+  crm_segment_export: { role: "operator" },
   crm_list_automations: { role: "viewer" },
   crm_list_automation_runs: { role: "viewer" },
   crm_recovery_queue: { role: "viewer" },

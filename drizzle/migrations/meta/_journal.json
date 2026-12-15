@@ -414,6 +414,13 @@
       "when": 1794516268474,
       "tag": "0058_crm_wa_status_fix",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1794519868474,
+      "tag": "0059_crm_segment_export",
+      "breakpoints": true
     }
   ]
 }

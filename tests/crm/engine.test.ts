@@ -327,7 +327,10 @@ describe("CRM event engine", { skip: !sql && "CRM_TEST_DATABASE_URL not set" }, 
         payment_method: "card",
         paid_at: "2026-11-04T00:00:00Z",
         charges: [{ id: "CH-C", amount: 187 }],
-        subscription: sub("active", { next_charge: "2026-12-01T00:00:00Z" }),
+        // always ahead of today: a past next charge would make the subscription "DUE" again
+        subscription: sub("active", {
+          next_charge: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+        }),
       }),
     );
     s = await subState();

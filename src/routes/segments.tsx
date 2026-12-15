@@ -20,6 +20,7 @@ import { Label } from "@/components/ui/label";
 import { RuleBuilder, type Rule } from "@/components/crm/rule-builder";
 import { ManualSegmentDialog } from "@/components/crm/test-launch";
 import { ListImportDialog } from "@/components/crm/list-import";
+import { SegmentExportButton } from "@/components/crm/segment-export";
 import { canOperate, crmCall, useCrm, type Me } from "@/lib/crm-api";
 
 export const Route = createFileRoute("/segments")({
@@ -109,6 +110,7 @@ function Segments({ me }: { me: Me }) {
                         </p>
                         <p className="text-[11px] text-muted-foreground">clientes</p>
                       </Link>
+                      {canOperate(me) && <SegmentExportButton segment={s} />}
                       {s.kind === "manual" ? (
                         <Button size="sm" variant="outline" onClick={() => setListing(s)}>
                           <Users className="size-4" /> Contatos

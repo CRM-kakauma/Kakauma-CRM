@@ -72,10 +72,14 @@ export const Route = createFileRoute("/api/crm/channels")({
               : wa
                 ? {
                     provider: "meta",
+                    // the official API through Coexy's proxy
+                    via: wa.coexy ? "coexy" : "meta",
                     configured: true,
                     live: wa.live,
                     templates: !!wa.wabaId,
-                    webhook: !!env("WHATSAPP_APP_SECRET") && !!env("WHATSAPP_VERIFY_TOKEN"),
+                    webhook: wa.coexy
+                      ? !!env("COEXY_HMAC_SECRET")
+                      : !!env("WHATSAPP_APP_SECRET") && !!env("WHATSAPP_VERIFY_TOKEN"),
                     number: waNumber
                       ? {
                           display: waNumber["display_phone_number"] ?? null,

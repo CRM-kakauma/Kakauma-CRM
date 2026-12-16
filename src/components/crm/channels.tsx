@@ -14,6 +14,8 @@ interface Channels {
     configured: boolean;
     /** evolution: unofficial (Evolution API); meta: official Cloud API */
     provider?: "evolution" | "meta";
+    /** meta: straight to Meta; coexy: the official API through Coexy */
+    via?: "meta" | "coexy";
     /** Evolution: instance name and its connection (open / close / connecting) */
     instance?: string;
     state?: string | null;
@@ -370,11 +372,18 @@ function WhatsappRow({ wa, isAdmin }: { wa: Channels["whatsapp"]; isAdmin: boole
   const n = wa.number;
   const missing = [
     !wa.templates && "WHATSAPP_WABA_ID (para listar os modelos)",
-    !wa.webhook && "WHATSAPP_APP_SECRET e WHATSAPP_VERIFY_TOKEN (status de entrega e PARAR)",
+    !wa.webhook &&
+      (wa.via === "coexy"
+        ? "COEXY_HMAC_SECRET (webhook da Coexy: status de entrega e PARAR)"
+        : "WHATSAPP_APP_SECRET e WHATSAPP_VERIFY_TOKEN (status de entrega e PARAR)"),
   ].filter(Boolean);
   return (
     <Row
-      name="WhatsApp · API oficial (Meta)"
+      name={
+        wa.via === "coexy"
+          ? "WhatsApp · API oficial (Meta) via Coexy"
+          : "WhatsApp · API oficial (Meta)"
+      }
       ok={!wa.error && !!wa.live}
       status={
         wa.error

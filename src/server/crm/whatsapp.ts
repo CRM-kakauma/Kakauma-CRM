@@ -20,6 +20,8 @@ export interface WhatsappConfig {
   wabaId?: string | undefined;
   apiVersion?: string | undefined;
   baseUrl?: string | undefined;
+  /** through Coexy's meta-proxy: no API version in the URL, idempotency_key on sends */
+  coexy?: boolean | undefined;
   fetchImpl?: typeof fetch;
 }
 
@@ -34,8 +36,13 @@ export interface WhatsappResult {
   error?: string;
 }
 
-const base = (c: WhatsappConfig) =>
-  `${(c.baseUrl ?? "https://graph.facebook.com").replace(/\/+$/, "")}/${c.apiVersion ?? "v23.0"}`;
+const isCoexy = (c: WhatsappConfig) => !!c.coexy || /\/meta-proxy\/?$/.test(c.baseUrl ?? "");
+
+const base = (c: WhatsappConfig) => {
+  const root = (c.baseUrl ?? "https://graph.facebook.com").replace(/\/+$/, "");
+  // Coexy's proxy fixes the Graph API version itself: it must not be in the URL
+  return isCoexy(c) ? root : `${root}/${c.apiVersion ?? "v23.0"}`;
+};
 
 async function call(c: WhatsappConfig, method: "GET" | "POST", path: string, body?: unknown) {
   const res = await (c.fetchImpl ?? fetch)(`${base(c)}${path}`, {
@@ -87,7 +94,37 @@ const ERRORS: Record<number, string> = {
 /** Codes worth another try later (rate limits, temporary errors). */
 const TEMPORARY = new Set([1, 2, 4, 80007, 130429, 131000, 131016, 131056, 133004]);
 
+/** Coexy's own answers (its errors come as { error: "text", code? }; Meta's as { error: {…} }). */
+function coexyError(status: number, body: unknown) {
+  const b = (body ?? {}) as { error?: unknown; code?: unknown };
+  if (typeof b.error !== "string") return null;
+  const text = b.error;
+  const code = String(b.code ?? "");
+  if (code === "token_expired" || /token expired/i.test(text))
+    return {
+      error: "Token do canal da Coexy vencido: gere outro no painel da Coexy",
+      permanent: true,
+    };
+  if (status === 401)
+    return { error: "Token do canal da Coexy inválido (WHATSAPP_TOKEN)", permanent: true };
+  if (/subscription_blocked/.test(text))
+    return { error: "Assinatura da Coexy bloqueada por falta de pagamento", permanent: false };
+  if (/subscription_canceled/.test(text))
+    return { error: "Assinatura da Coexy cancelada", permanent: false };
+  if (/not active/i.test(text) || /CHANNEL_DISCONNECTED/.test(text))
+    return {
+      error: "Número desconectado na Coexy: reconecte pelo link de conexão do canal",
+      permanent: false,
+    };
+  if (status === 429)
+    return { error: "Limite da Coexy: 100 envios por minuto por número", permanent: false };
+  if (status === 409) return { error: "Envio ainda em andamento na Coexy", permanent: false };
+  return { error: `Coexy: ${text}`, permanent: status >= 400 && status < 500 };
+}
+
 export function whatsappError(status: number, body: unknown) {
+  const cx = coexyError(status, body);
+  if (cx) return cx;
   const e = (body as { error?: Record<string, unknown> } | null)?.error ?? {};
   const code = Number(e["code"] ?? 0);
   const details = (e["error_data"] as { details?: unknown } | undefined)?.details;
@@ -124,7 +161,12 @@ interface RenderedWa {
 }
 
 /** The request body for a rendered WhatsApp message (see renderMessage). */
-export function whatsappPayload(to: string, rendered: unknown, messageId?: string) {
+export function whatsappPayload(
+  to: string,
+  rendered: unknown,
+  messageId?: string,
+  opts: { idempotency?: boolean } = {},
+) {
   const r = (rendered ?? {}) as RenderedWa;
   const common = {
     messaging_product: "whatsapp",
@@ -132,6 +174,8 @@ export function whatsappPayload(to: string, rendered: unknown, messageId?: strin
     to,
     // comes back in the status webhooks
     ...(messageId ? { biz_opaque_callback_data: messageId } : {}),
+    // Coexy: a retry of the same message is never sent twice (removed before it reaches Meta)
+    ...(messageId && opts.idempotency ? { idempotency_key: `crm-${messageId}` } : {}),
   };
   const m = r.meta;
   if (m?.name) {
@@ -201,7 +245,7 @@ export async function whatsappSend(
   rendered: unknown,
   messageId?: string,
 ): Promise<WhatsappResult> {
-  const payload = whatsappPayload(to, rendered, messageId);
+  const payload = whatsappPayload(to, rendered, messageId, { idempotency: isCoexy(c) });
   try {
     const res = await call(c, "POST", `/${c.phoneNumberId}/messages`, payload);
     const id = (res.body as { messages?: { id?: string }[] } | null)?.messages?.[0]?.id;
@@ -289,7 +333,12 @@ export async function handleWhatsappWebhook(
 ) {
   const results: unknown[] = [];
   let matched = false;
-  const entries = (body as { entry?: unknown[] } | null)?.entry;
+  const b = body as { entry?: unknown[]; messages?: unknown; statuses?: unknown } | null;
+  // Coexy "coexy" format: only the value of the event, without the Meta envelope
+  const entries =
+    b && !Array.isArray(b.entry) && (Array.isArray(b.messages) || Array.isArray(b.statuses))
+      ? [{ changes: [{ field: "messages", value: b }] }]
+      : b?.entry;
   for (const entry of Array.isArray(entries) ? entries : []) {
     const changes = (entry as { changes?: unknown[] } | null)?.changes;
     for (const ch of Array.isArray(changes) ? changes : []) {

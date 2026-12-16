@@ -6,6 +6,9 @@ import { createFileRoute } from "@tanstack/react-router";
  * In the Meta app (WhatsApp → Configuração → Webhooks): URL https://<crm>/api/webhooks/whatsapp,
  * "Verificar token" = WHATSAPP_VERIFY_TOKEN, and subscribe the "messages" field. Every POST is
  * checked against X-Hub-Signature-256 with the app secret (WHATSAPP_APP_SECRET).
+ * Through Coexy: register this URL as a webhook in Coexy (events "messages"); its hmac_secret
+ * goes in COEXY_HMAC_SECRET and signs the same X-Hub-Signature-256 (also X-Coexy-Signature).
+ * Both payload formats are read: "meta" (the envelope) and "coexy" (only the value).
  */
 export const Route = createFileRoute("/api/webhooks/whatsapp")({
   server: {
@@ -30,7 +33,9 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
             { status: 403 },
           );
         }
-        const missing = ["WHATSAPP_VERIFY_TOKEN", "WHATSAPP_APP_SECRET"].filter((k) => !env(k));
+        const missing = env("COEXY_HMAC_SECRET")
+          ? []
+          : ["WHATSAPP_VERIFY_TOKEN", "WHATSAPP_APP_SECRET"].filter((k) => !env(k));
         return Response.json(
           missing.length
             ? { ok: false, error: `Falta configurar no servidor: ${missing.join(", ")}` }
@@ -46,14 +51,24 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
         const { env, crmRpc } = await import("@/server/crm/supabase.server");
         const { handleWhatsappWebhook, verifyMetaSignature } =
           await import("@/server/crm/whatsapp");
-        const secret = env("WHATSAPP_APP_SECRET");
-        if (!secret)
+        // Meta's app secret or Coexy's webhook secret (both sign the body the same way)
+        const secrets = [env("COEXY_HMAC_SECRET"), env("WHATSAPP_APP_SECRET")].filter(
+          (x): x is string => !!x,
+        );
+        if (!secrets.length)
           return Response.json(
-            { ok: false, error: "WHATSAPP_APP_SECRET não configurado no servidor" },
+            {
+              ok: false,
+              error: "COEXY_HMAC_SECRET (ou WHATSAPP_APP_SECRET) não configurado no servidor",
+            },
             { status: 503 },
           );
         const raw = await request.text();
-        if (!(await verifyMetaSignature(secret, request.headers.get("x-hub-signature-256"), raw)))
+        const signature =
+          request.headers.get("x-hub-signature-256") ?? request.headers.get("x-coexy-signature");
+        let valid = false;
+        for (const s of secrets) if (await verifyMetaSignature(s, signature, raw)) valid = true;
+        if (!valid)
           return Response.json({ ok: false, error: "assinatura inválida" }, { status: 401 });
         let body: unknown;
         try {

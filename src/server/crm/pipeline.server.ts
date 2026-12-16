@@ -83,12 +83,19 @@ export function resendConfig() {
     live: isOn("EMAIL_LIVE"),
   };
 }
+/** WHATSAPP_PROVIDER=coexy: the official API through Coexy sends the flows (not Evolution). */
+export const whatsappViaCoexy = () => env("WHATSAPP_PROVIDER")?.trim().toLowerCase() === "coexy";
+const COEXY_PROXY = "https://api.coexy.com.br/functions/v1/meta-proxy";
+
 /**
  * WhatsApp Cloud API (Meta) when WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID are set; real sends
  * only with WHATSAPP_LIVE=true. WHATSAPP_WABA_ID lists the approved templates.
+ * Through Coexy (WHATSAPP_PROVIDER=coexy): WHATSAPP_TOKEN is the channel's channel_token and
+ * the calls go to Coexy's meta-proxy (same API as Meta's).
  */
 export function whatsappConfig() {
-  const token = env("WHATSAPP_TOKEN");
+  const coexy = whatsappViaCoexy();
+  const token = env("WHATSAPP_TOKEN") ?? (coexy ? env("COEXY_CHANNEL_TOKEN") : undefined);
   const phoneNumberId = env("WHATSAPP_PHONE_NUMBER_ID");
   if (!token || !phoneNumberId) return undefined;
   return {
@@ -96,7 +103,8 @@ export function whatsappConfig() {
     phoneNumberId,
     wabaId: env("WHATSAPP_WABA_ID"),
     apiVersion: env("WHATSAPP_API_VERSION"),
-    baseUrl: env("WHATSAPP_BASE_URL"),
+    baseUrl: env("WHATSAPP_BASE_URL") ?? (coexy ? COEXY_PROXY : undefined),
+    coexy,
     live: isOn("WHATSAPP_LIVE"),
   };
 }
@@ -107,6 +115,8 @@ export function whatsappConfig() {
  * each message.
  */
 export function evolutionConfig() {
+  // the official API through Coexy took its place in the flows (the X1 inbox has its own config)
+  if (whatsappViaCoexy() && whatsappConfig()) return undefined;
   const baseUrl = env("EVOLUTION_API_URL");
   const apiKey = env("EVOLUTION_API_KEY");
   const instance = env("EVOLUTION_INSTANCE");

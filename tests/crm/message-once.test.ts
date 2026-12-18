@@ -151,6 +151,50 @@ describe("Messages go out once", { skip: !sql && "CRM_TEST_DATABASE_URL not set"
     const [m2] = await messages("Caio");
     assert.equal(m2!["status"], "SENT");
   });
+
+  test("cut midway but already reported by WhatsApp: it went out (SENT), not failed", async () => {
+    const evo = evolution();
+    await abandon("Duda", "(11) 94444-4444");
+    await call("crm_flow_tick", { p_limit: 500 });
+    await call("crm_claim_messages", { p_limit: 100 });
+    // the status webhook arrived for it (delivered), but the request that sent it was cut
+    await sql!`update crm.messages set provider_status = 'Delivered', provider_status_at = now() - interval '18 minutes',
+                updated_at = now() - interval '20 minutes' where status = 'PROCESSING'`;
+    await runFlows(rpc, evo.opts);
+    assert.equal(evo.sent.length, 0, "not sent a second time");
+    const [m] = await messages("Duda");
+    assert.deepEqual([m!["status"], m!["error"]], ["SENT", null]);
+  });
+
+  test("a webhook run takes a few messages at a time: a cut leaves at most those", async () => {
+    const people = Array.from({ length: 8 }, (_, i) => [`Lote${i}`, `(11) 955${i}5-000${i}`]);
+    for (const [who, phone] of people) await abandon(who!, phone!);
+    const inProgress: number[] = [];
+    const claims: number[] = [];
+    const sent: string[] = [];
+    const impl = (async (_url: string, init: RequestInit = {}) => {
+      // what would be lost if the request were cut right now
+      const [c] =
+        await sql!`select count(*)::int as n from crm.messages where status = 'PROCESSING'`;
+      inProgress.push(Number(c!["n"]));
+      sent.push(String(JSON.parse(String(init.body)).number));
+      return new Response(JSON.stringify({ key: { id: `EVO${sent.length}` } }), { status: 201 });
+    }) as unknown as typeof fetch;
+    const counting: Rpc = async (fn, args) => {
+      if (fn === "crm_claim_messages") claims.push(Number(args["p_limit"]));
+      return rpc(fn, args);
+    };
+    const opts = evolution().opts;
+    await runFlows(counting, {
+      ...opts,
+      evolution: { ...opts.evolution, fetchImpl: impl },
+      limit: 100,
+      deadline: Date.now() + 60_000,
+    });
+    assert.equal(sent.length, 8);
+    assert.ok(Math.max(...inProgress) <= 3, `in progress: ${inProgress.join(",")}`);
+    assert.ok(Math.max(...claims) <= 3, `claims: ${claims.join(",")}`);
+  });
 });
 
 describe(

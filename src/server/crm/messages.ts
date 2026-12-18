@@ -206,9 +206,31 @@ export async function runMessages(rpc: Rpc, opts: MessageOptions = {}) {
     console.error("[crm] rcs sms fallback", e.message);
     return [];
   });
-  const { data, error } = await rpc("crm_claim_messages", { p_limit: opts.limit ?? 100 });
-  if (error) throw new Error(error.message);
   const out: FlowSummary["messages"] = [...fallbacks];
+  // Claimed a few at a time, not the whole run at once: when the request is cut midway (a
+  // webhook whose caller gave up, a platform time limit) only the message being sent can be
+  // left "in progress" (closed later as "Envio interrompido"); the rest is still in the queue.
+  const limit = Math.max(opts.limit ?? 100, 1);
+  const batch = opts.deadline !== undefined ? 3 : 10;
+  for (let taken = 0; taken < limit;) {
+    if (opts.deadline !== undefined && Date.now() > opts.deadline) break;
+    const r = await sendBatch(rpc, opts, Math.min(batch, limit - taken), out);
+    if (!r.claimed || r.stopped) break;
+    taken += r.claimed;
+  }
+  return out;
+}
+
+/** Claims up to `limit` messages and sends them; stops (releasing the rest) at the deadline. */
+async function sendBatch(
+  rpc: Rpc,
+  opts: MessageOptions,
+  limit: number,
+  out: FlowSummary["messages"],
+): Promise<{ claimed: number; stopped: boolean }> {
+  const { data, error } = await rpc("crm_claim_messages", { p_limit: limit });
+  if (error) throw new Error(error.message);
+  let stopped = false;
   const doFetch = opts.fetchImpl ?? fetch;
   const claimed = (data ?? []) as ClaimedMessage[];
   const orderVars = await messageVars(rpc, claimed);
@@ -220,6 +242,7 @@ export async function runMessages(rpc: Rpc, opts: MessageOptions = {}) {
       const rest = claimed.slice(i).map((x) => x.message_id);
       const r = await rpc("crm_release_messages", { p_ids: rest });
       if (r.error) console.error("[crm] release messages", r.error.message);
+      stopped = true;
       break;
     }
     // order data ({{order_number}}, {{product_name}}…); a test contact without orders gets the samples
@@ -480,7 +503,7 @@ export async function runMessages(rpc: Rpc, opts: MessageOptions = {}) {
       await complete("FAILED", null, (e as Error).message);
     }
   }
-  return out;
+  return { claimed: claimed.length, stopped };
 }
 
 export async function runFlows(rpc: Rpc, opts: MessageOptions = {}): Promise<FlowSummary> {

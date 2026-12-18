@@ -96,7 +96,11 @@ const WINDOWS = [3, 7, 14] as const;
 
 /** Links shortened while the message was in no flow carry the placeholder name. */
 const flowLabel = (name: string) =>
-  name === "nome_do_fluxo" ? "Links encurtados sem fluxo (nome_do_fluxo)" : name;
+  name === "nome_do_fluxo"
+    ? "Links encurtados sem fluxo (nome_do_fluxo)"
+    : name === "sem_envio_do_fluxo"
+      ? "UTM do CRM sem envio do fluxo ao comprador"
+      : name;
 
 /** Share as a percentage, "—" when there is no base. */
 const share = (n: number, d: number) => (d > 0 ? pct((100 * n) / d) : "—");
@@ -245,9 +249,11 @@ function Results() {
             </p>
             <p>
               <span className="font-medium text-foreground">Receita com UTM do CRM</span>: pedidos
-              cujo checkout da B4you trouxe utm_medium=crm (o cliente clicou num link e comprou). Se
-              ficar zerada com vendas influenciadas, o site não está passando os UTMs para o
-              checkout.
+              cujo checkout da B4you trouxe utm_medium=crm (o cliente clicou num link e comprou). Só
+              conta para o fluxo se o comprador recebeu uma mensagem dele nos 30 dias antes da
+              compra; as outras (link repassado, outra pessoa) ficam na linha “UTM do CRM sem envio
+              do fluxo ao comprador”. Se ficar zerada com vendas influenciadas, o site não está
+              passando os UTMs para o checkout.
             </p>
             <p>
               <span className="font-medium text-foreground">Entregues e aberturas</span>: avisados
@@ -261,7 +267,11 @@ function Results() {
               domínio próprio CRM_LINK_BASE), cliques em RCS avisados pela Pushfy e links curtos
               criados no botão “Encurtar”. Uma venda com utm_medium=crm também conta como clique (o
               cliente clicou no link) — assim mensagens antigas, sem o link do CRM, entram também —
-              sem contar de novo quando o CRM já registrou o clique daquele cliente no fluxo.
+              sem contar de novo quando o CRM já registrou o clique daquele cliente no fluxo. Cada
+              pessoa conta uma vez por link, e prévias de link (WhatsApp, Facebook, filtros de
+              e-mail) não contam. Um link curto usado em mais de um fluxo conta para o fluxo que
+              mais enviou aquela mensagem nos 30 dias antes do clique. Contatos de teste ficam de
+              fora.
             </p>
           </div>
         </>

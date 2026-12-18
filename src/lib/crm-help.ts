@@ -180,8 +180,8 @@ export const HELP: HelpArticle[] = [
           {
             list: [
               "**Receita influenciada**: pedidos pagos até 3, 7 ou 14 dias (você escolhe) depois de o cliente receber uma mensagem do CRM. Conta para a última mensagem antes da compra. Funciona mesmo sem UTM no checkout.",
-              "**Receita com UTM do CRM**: pedidos cujo checkout da B4you trouxe utm_medium=crm, ou seja, o cliente clicou num link da mensagem e comprou. utm_campaign diz o fluxo e utm_content a mensagem.",
-              "**Cliques**: links curtos do CRM e cliques em RCS avisados pela Pushfy. Cliques em links longos de e-mail aparecem no Google Analytics (origem/mídia email / crm).",
+              "**Receita com UTM do CRM**: pedidos cujo checkout da B4you trouxe utm_medium=crm, ou seja, o cliente clicou num link da mensagem e comprou. utm_campaign diz o fluxo e utm_content a mensagem. Só conta para o fluxo se o comprador recebeu uma mensagem dele nos 30 dias antes; as outras ficam na linha “UTM do CRM sem envio do fluxo ao comprador”.",
+              "**Cliques**: links curtos do CRM e cliques em RCS avisados pela Pushfy. Cada pessoa conta uma vez por link; prévias de link (WhatsApp, Facebook, filtros de e-mail) não contam. Um link curto usado em vários fluxos conta para o fluxo que mais enviou aquela mensagem. Cliques em links longos de e-mail aparecem no Google Analytics (origem/mídia email / crm).",
               "**Conversão**: pedidos influenciados ÷ clientes que receberam mensagem. **Taxa de clique**: cliques ÷ mensagens enviadas.",
               "Contatos de teste e o “Enviar teste” não entram na conta. O período é o do seletor no topo da tela.",
             ],

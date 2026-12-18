@@ -149,6 +149,7 @@ interface RenderedWa {
     url?: string | null;
     base?: string;
     fixed?: boolean;
+    link?: boolean;
     code?: string;
   }[];
   meta?: {
@@ -197,7 +198,12 @@ export function whatsappPayload(
     (r.buttons ?? []).forEach((b, i) => {
       if (b.type === "url" && !b.fixed && b.base !== undefined) {
         const url = b.url ?? "";
-        const suffix = url.startsWith(b.base) ? url.slice(b.base.length) : "";
+        // a CRM click link button takes the click code, also when the CRM link address differs
+        const suffix = url.startsWith(b.base)
+          ? url.slice(b.base.length)
+          : b.link
+            ? (/\/l\/([A-Za-z0-9]{4,12})$/.exec(url)?.[1] ?? "")
+            : "";
         components.push({
           type: "button",
           sub_type: "url",

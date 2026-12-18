@@ -15,7 +15,7 @@ import {
 } from "../../src/server/crm/whatsapp.ts";
 import { renderMessage, type WhatsappContent } from "../../src/lib/crm-messages.ts";
 import { contentFromTemplate, type MetaTemplate } from "../../src/lib/crm-whatsapp.ts";
-import { tagRendered } from "../../src/lib/crm-utm.ts";
+import { mapRenderedLinks, storeLinks, tagRendered } from "../../src/lib/crm-utm.ts";
 import { b4 } from "./fixtures.ts";
 import { makeRpc, resetCrm, TEST_DB_URL } from "./db.ts";
 
@@ -139,6 +139,32 @@ describe("WhatsApp approved templates", () => {
       { type: "text", parameter_name: "first_name", text: "Bia" },
       { type: "text", parameter_name: "cupom", text: "-" },
     ]);
+  });
+
+  test("a button approved with the CRM link (/l/{{1}}) sends the click code of the message", () => {
+    const c = contentFromTemplate({
+      ...META,
+      components: [
+        { type: "BODY", text: "Oi, seu carrinho!" },
+        {
+          type: "BUTTONS",
+          buttons: [{ type: "URL", text: "Finalizar", url: "https://crm.example.com/l/{{1}}" }],
+        },
+      ],
+    });
+    c.meta = { ...c.meta!, button_params: { "0": "https://kakauma.com.br/checkout" } };
+    const r = tagRendered("whatsapp", renderMessage("whatsapp", c, {}), utm);
+    // the store page with the UTMs is the link the click code stands for
+    assert.deepEqual(storeLinks("whatsapp", r), [
+      "https://kakauma.com.br/checkout?utm_source=whatsapp&utm_medium=crm&utm_campaign=compra_aprovada&utm_content=pedido_aprovado",
+    ]);
+    // at the send the store link becomes the CRM click link (as trackLinks does)
+    for (const base of ["https://crm.example.com", "https://k.kakauma.com.br"]) {
+      const tracked = mapRenderedLinks("whatsapp", r, () => `${base}/l/AbCdEfG`);
+      const p = whatsappPayload("5511988887777", tracked) as any;
+      const [btn] = p.template.components.filter((x: any) => x.type === "button");
+      assert.deepEqual(btn.parameters, [{ type: "text", text: "AbCdEfG" }], base);
+    }
   });
 
   test("without a template: free text (only inside the 24 h window)", () => {

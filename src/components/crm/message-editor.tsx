@@ -930,11 +930,23 @@ function WaTemplateParams({ c, set }: { c: WhatsappContent; set: (c: WhatsappCon
         </Field>
       ))}
       {(c.buttons ?? []).map((b, i) =>
-        b.type === "url" && waPlaceholders(b.url).length ? (
+        b.type === "url" && waPlaceholders(b.url).length && /\/l\/\{\{/.test(b.url ?? "") ? (
+          <Field
+            key={`u${i}`}
+            label={`Botão “${b.text}” — página da loja`}
+            hint="Botão com link do CRM: cole o link completo da página da loja (ex.: https://kakauma.com.br/checkout). No envio ele vira um link do CRM que conta o clique de cada cliente e leva os UTMs."
+          >
+            <TextIn
+              value={m.button_params?.[String(i)] ?? ""}
+              onChange={(v) => upd("button_params", String(i), v)}
+              placeholder="https://kakauma.com.br/…"
+            />
+          </Field>
+        ) : b.type === "url" && waPlaceholders(b.url).length ? (
           <Field
             key={`u${i}`}
             label={`Botão “${b.text}” — final do link`}
-            hint={`O link é ${b.url}: escreva o que entra no lugar da variável (ex.: produtos/sleep-drink). Links da loja recebem os UTMs.`}
+            hint={`O link é ${b.url}: escreva o que entra no lugar da variável (ex.: produtos/sleep-drink). Links da loja recebem os UTMs, mas o CRM não vê o clique neste botão (só a venda com UTM). Para contar os cliques, aprove na Meta o botão com o link do CRM terminando em /l/{{1}}.`}
           >
             <TextIn
               value={m.button_params?.[String(i)] ?? ""}

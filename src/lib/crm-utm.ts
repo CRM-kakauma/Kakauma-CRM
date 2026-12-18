@@ -136,6 +136,8 @@ export function mapRenderedLinks<T>(channel: string, rendered: T, fn: (url: stri
             if (b["type"] !== "url" || b["fixed"] || typeof b["url"] !== "string") return b;
             const base = String(b["base"] ?? "");
             const to = fn(b["url"]);
+            // a CRM click link button: the store page (UTMs, then the click code at the send)
+            if (b["link"]) return { ...b, url: to };
             return to.startsWith(base) ? { ...b, url: to } : b;
           })
         : r["buttons"];

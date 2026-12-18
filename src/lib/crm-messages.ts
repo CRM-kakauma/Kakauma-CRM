@@ -452,11 +452,16 @@ function renderWhatsappMeta(
       const at = tpl.search(WA_PLACEHOLDER);
       if (at < 0) return { type: "url", text: b.text, url: safeUrl(tpl), fixed: true };
       const suffix = r(m.button_params?.[String(i)] ?? "").trim();
+      const base = tpl.slice(0, at);
+      // a CRM click link button (approved as https://<crm>/l/{{1}}): the value is the store page,
+      // which at the send becomes the click code of this message (so each click is counted)
+      if (/\/l\/$/.test(base) && /^https:\/\//i.test(suffix))
+        return { type: "url", text: b.text, url: safeUrl(suffix), base, link: true };
       return {
         type: "url",
         text: b.text,
-        url: safeUrl(tpl.slice(0, at) + suffix),
-        base: tpl.slice(0, at),
+        url: safeUrl(base + suffix),
+        base,
       };
     }
     if (b.type === "copy_code")

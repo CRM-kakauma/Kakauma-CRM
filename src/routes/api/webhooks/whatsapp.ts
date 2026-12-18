@@ -80,10 +80,12 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
           const r = await handleWhatsappWebhook(crmRpc, body);
           // a status may continue a flow waiting on it ("Aguardar entrega")
           if (r.matched) {
-            const { runFlows } = await import("@/server/crm/pipeline.server");
-            await runFlows(100, 5_000).catch((e) =>
-              console.error("[crm] flows after whatsapp event", e),
-            );
+            // after the answer: the provider never waits on the sends (the cron does them otherwise)
+            const { afterResponse } = await import("@/server/crm/background");
+            afterResponse(request, "flows after whatsapp event", async () => {
+              const { runFlows } = await import("@/server/crm/pipeline.server");
+              await runFlows(100, 20_000);
+            });
           }
           return Response.json({ ok: true, received: r.results.length });
         } catch (e) {

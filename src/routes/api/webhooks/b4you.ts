@@ -59,10 +59,12 @@ export const Route = createFileRoute("/api/webhooks/b4you")({
           const result = await ingestWebhook("b4you", await request.text());
           // the flow this event starts sends its first message now, not at the next cron run
           if (result.status < 300) {
-            const { runFlows } = await import("@/server/crm/pipeline.server");
-            await runFlows(50, 5_000).catch((e) =>
-              console.error("[crm] flows after b4you event", e),
-            );
+            // after the answer: the provider never waits on the sends (the cron does them otherwise)
+            const { afterResponse } = await import("@/server/crm/background");
+            afterResponse(request, "flows after b4you event", async () => {
+              const { runFlows } = await import("@/server/crm/pipeline.server");
+              await runFlows(50, 20_000);
+            });
           }
           return Response.json(result.body, { status: result.status });
         } catch (e) {

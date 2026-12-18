@@ -73,11 +73,12 @@ export const Route = createFileRoute("/api/webhooks/pushfy")({
           }
           // a delivery report may continue a flow waiting on it ("Aguardar entrega")
           if (r.matched > 0) {
-            const { runFlows } = await import("@/server/crm/pipeline.server");
-            // a few only: the answer must reach Pushfy within its ~30 s; the cron does the rest
-            await runFlows(20, 4_000).catch((e) =>
-              console.error("[crm] flows after pushfy event", e),
-            );
+            // after the answer: the provider never waits on the sends (the cron does them otherwise)
+            const { afterResponse } = await import("@/server/crm/background");
+            afterResponse(request, "flows after pushfy event", async () => {
+              const { runFlows } = await import("@/server/crm/pipeline.server");
+              await runFlows(50, 20_000);
+            });
           }
           return Response.json({ ok: true, received: events.length, ...r });
         } catch (e) {

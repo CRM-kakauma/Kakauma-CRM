@@ -95,11 +95,12 @@ export const Route = createFileRoute("/api/webhooks/paylog")({
           const result = await ingestWebhook("paylog", body, { backfill: resend });
           // a delivery may start a flow ("Entrega realizada"): its first message goes now
           if (result.status < 300) {
-            const { runFlows } = await import("@/server/crm/pipeline.server");
-            // V1 gives up after 10 s (and never retries): a few only, the cron does the rest
-            await runFlows(v1 ? 10 : 50, v1 ? 3_000 : 10_000).catch((e) =>
-              console.error("[crm] flows after paylog event", e),
-            );
+            // after the answer: the provider never waits on the sends (the cron does them otherwise)
+            const { afterResponse } = await import("@/server/crm/background");
+            afterResponse(request, "flows after paylog event", async () => {
+              const { runFlows } = await import("@/server/crm/pipeline.server");
+              await runFlows(50, 20_000);
+            });
           }
           return Response.json(result.body, { status: result.status });
         } catch (e) {

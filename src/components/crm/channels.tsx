@@ -25,6 +25,13 @@ interface Channels {
     /** WHATSAPP_APP_SECRET + WHATSAPP_VERIFY_TOKEN set */
     webhook?: boolean;
     number?: { display?: string; name?: string; quality?: string; tier?: string } | null;
+    /** other numbers sharing the sends (WHATSAPP_TOKEN_2 + WHATSAPP_PHONE_NUMBER_ID_2…) */
+    extra?: {
+      display?: string;
+      name?: string | null;
+      quality?: string | null;
+      error?: string | null;
+    }[];
     error?: string | null;
   };
   pushfy: {
@@ -397,6 +404,16 @@ function WhatsappRow({ wa, isAdmin }: { wa: Channels["whatsapp"]; isAdmin: boole
           (n
             ? `Número ${n.display ?? "?"}${n.name ? ` (${n.name})` : ""}${n.quality ? ` · ${QUALITY[n.quality] ?? n.quality}` : ""}.`
             : ""),
+        wa.extra?.length
+          ? `Divide os envios com: ${wa.extra
+              .map(
+                (x) =>
+                  `${x.display ?? "?"}${x.name ? ` (${x.name})` : ""}${x.error ? ` — erro: ${x.error}` : x.quality ? ` · ${QUALITY[x.quality] ?? x.quality}` : ""}`,
+              )
+              .join(
+                "; ",
+              )}. Cada cliente recebe sempre do mesmo número; se ele falhar, vai pelo outro.`
+          : "",
         missing.length ? `Falta: ${missing.join("; ")}.` : "",
         "Fora da janela de 24h só saem modelos aprovados na Meta: vincule o modelo na mensagem.",
       ]

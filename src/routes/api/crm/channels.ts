@@ -54,6 +54,24 @@ export const Route = createFileRoute("/api/crm/channels")({
             waError = (e as Error).message;
           }
         }
+        // the other numbers that share the sends
+        const waExtra = await Promise.all(
+          (wa?.extra ?? []).map(async (x) => {
+            try {
+              const n = await whatsappNumber({ ...wa!, ...x });
+              return n.ok
+                ? {
+                    display: n.number["display_phone_number"] ?? x.phoneNumberId,
+                    name: n.number["verified_name"] ?? null,
+                    quality: n.number["quality_rating"] ?? null,
+                    error: null,
+                  }
+                : { display: x.phoneNumberId, error: n.error };
+            } catch (e) {
+              return { display: x.phoneNumberId, error: (e as Error).message };
+            }
+          }),
+        );
         return json(
           {
             whatsapp: evo
@@ -88,6 +106,7 @@ export const Route = createFileRoute("/api/crm/channels")({
                           tier: waNumber["messaging_limit_tier"] ?? null,
                         }
                       : null,
+                    extra: waExtra,
                     error: waError,
                   }
                 : { configured: false },

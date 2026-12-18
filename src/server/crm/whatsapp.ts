@@ -22,7 +22,16 @@ export interface WhatsappConfig {
   baseUrl?: string | undefined;
   /** through Coexy's meta-proxy: no API version in the URL, idempotency_key on sends */
   coexy?: boolean | undefined;
+  /** more numbers sharing the sends (same API address, each with its own token) */
+  extra?: WhatsappNumber[] | undefined;
   fetchImpl?: typeof fetch;
+}
+
+/** Another WhatsApp number (Coexy channel) that sends the flows' messages too. */
+export interface WhatsappNumber {
+  token: string;
+  phoneNumberId: string;
+  wabaId?: string | undefined;
 }
 
 export interface WhatsappResult {
@@ -274,6 +283,40 @@ export async function whatsappSend(
       error: (e as Error).message,
     };
   }
+}
+
+/**
+ * The number itself cannot send this message right now (token, account, payment, template
+ * missing in that account, disconnected, rate limit, outage): another number may send it.
+ * Problems of the recipient (no WhatsApp, 24 h window, opted out) are not.
+ */
+const NUMBER_CODES = new Set([
+  190, 10, 131031, 131042, 131048, 130429, 132001, 132015, 132016, 133010,
+]);
+export function whatsappNumberDown(r: WhatsappResult) {
+  if (r.ok) return false;
+  if (r.httpStatus === null || r.httpStatus >= 500 || r.httpStatus === 429 || r.httpStatus === 401)
+    return true;
+  if (/coexy/i.test(r.error ?? "") && /token|desconectado|assinatura|limite/i.test(r.error ?? ""))
+    return true;
+  const code = Number(
+    ((r.body as { error?: { code?: unknown } } | null)?.error as { code?: unknown } | undefined)
+      ?.code ?? 0,
+  );
+  return NUMBER_CODES.has(code);
+}
+
+/**
+ * The numbers to try for a customer: always the same one first (the customer keeps talking to
+ * one number), the others in order after it.
+ */
+export function numbersFor<T>(numbers: T[], customerId: unknown): T[] {
+  if (numbers.length < 2) return numbers;
+  const key = String(customerId ?? "");
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (Math.imul(h, 31) + key.charCodeAt(i)) >>> 0;
+  const first = h % numbers.length;
+  return [...numbers.slice(first), ...numbers.slice(0, first)];
 }
 
 /** Every template of the WhatsApp account (all pages). */

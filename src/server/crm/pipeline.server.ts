@@ -2,6 +2,7 @@ import * as core from "./pipeline.ts";
 import { runAutomations as runAutomationsCore } from "./automation.ts";
 import { runFlows as runFlowsCore, syncPushfyOptouts as syncOptoutsCore } from "./messages.ts";
 import { crmRpc as rpc, env } from "./supabase.server.ts";
+import type { WhatsappNumber } from "./whatsapp.ts";
 import { syncResendStatus as syncResendCore } from "./resend-sync.ts";
 
 /** On/off switches (…_LIVE): "true", "True", " true ", "\"true\"", "1", "sim" all turn it on. */
@@ -98,16 +99,27 @@ export function whatsappConfig() {
   const token = env("WHATSAPP_TOKEN") ?? (coexy ? env("COEXY_CHANNEL_TOKEN") : undefined);
   const phoneNumberId = env("WHATSAPP_PHONE_NUMBER_ID");
   if (!token || !phoneNumberId) return undefined;
+  const apiVersion = env("WHATSAPP_API_VERSION");
+  const baseUrl = env("WHATSAPP_BASE_URL") ?? (coexy ? COEXY_PROXY : undefined);
+  // more numbers sharing the sends: WHATSAPP_TOKEN_2 + WHATSAPP_PHONE_NUMBER_ID_2 (+ _WABA_ID_2), _3…
+  const extra: WhatsappNumber[] = [];
+  for (let n = 2; n <= 9; n++) {
+    const t = env(`WHATSAPP_TOKEN_${n}`);
+    const id = env(`WHATSAPP_PHONE_NUMBER_ID_${n}`);
+    if (t && id) extra.push({ token: t, phoneNumberId: id, wabaId: env(`WHATSAPP_WABA_ID_${n}`) });
+  }
   return {
     token,
     phoneNumberId,
     wabaId: env("WHATSAPP_WABA_ID"),
-    apiVersion: env("WHATSAPP_API_VERSION"),
-    baseUrl: env("WHATSAPP_BASE_URL") ?? (coexy ? COEXY_PROXY : undefined),
+    apiVersion,
+    baseUrl,
     coexy,
     live: isOn("WHATSAPP_LIVE"),
+    extra,
   };
 }
+
 /**
  * WhatsApp through Evolution API (unofficial) when EVOLUTION_API_URL + EVOLUTION_API_KEY +
  * EVOLUTION_INSTANCE are set — it takes the place of the official API. Real sends from flows

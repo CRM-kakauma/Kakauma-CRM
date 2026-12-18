@@ -9,7 +9,7 @@ import {
   type PushfyConfig,
 } from "./pushfy.ts";
 import { isEmail, resendSend, type ResendConfig } from "./resend.ts";
-import { whatsappSend, type WhatsappConfig } from "./whatsapp.ts";
+import { numbersFor, whatsappNumberDown, whatsappSend, type WhatsappConfig } from "./whatsapp.ts";
 import { evolutionSend, type EvolutionConfig } from "./evolution.ts";
 import { mapRenderedLinks, storeLinks, tagRendered, utmSlug } from "../../lib/crm-utm.ts";
 
@@ -429,9 +429,21 @@ export async function runMessages(rpc: Rpc, opts: MessageOptions = {}) {
         await complete("SKIPPED", null, "invalid_phone");
         continue;
       }
-      const sent = await whatsappSend(opts.whatsapp, to, rendered, m.message_id);
+      // several numbers: this customer's own first, another only if that one cannot send
+      const numbers = numbersFor(
+        [opts.whatsapp, ...(opts.whatsapp.extra ?? []).map((n) => ({ ...opts.whatsapp!, ...n }))],
+        m.customer["customer_id"],
+      );
+      let number = numbers[0]!;
+      let sent = await whatsappSend(number, to, rendered, m.message_id);
+      for (const other of numbers.slice(1)) {
+        if (sent.ok || !whatsappNumberDown(sent)) break;
+        number = other;
+        sent = await whatsappSend(number, to, rendered, m.message_id);
+      }
       const result = {
         provider: "whatsapp",
+        ...(numbers.length > 1 ? { phone_number_id: number.phoneNumberId } : {}),
         to,
         ...(sent.id ? { wamid: sent.id } : {}),
         http_status: sent.httpStatus,

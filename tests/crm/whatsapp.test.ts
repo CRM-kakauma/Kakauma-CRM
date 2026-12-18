@@ -411,4 +411,35 @@ describe("WhatsApp in the CRM", { skip: !sql && "CRM_TEST_DATABASE_URL not set" 
     assert.equal(row!["provider_status"], "Undelivered");
     assert.equal(row!["error"], "Message undeliverable (131026)");
   });
+
+  test("two numbers: when this customer's number cannot send, the other one sends", async () => {
+    const [m] = await sql!`select message_id from crm.messages where template_key = 'wa_pedido'`;
+    await sql!`update crm.messages set status = 'QUEUED', executed_at = null, result = null
+                where message_id = ${m!["message_id"]}`;
+    const calls: string[] = [];
+    // the template was not approved in the second account (PN2): it cannot send this one
+    const impl = (async (url: string) => {
+      calls.push(url);
+      return /\/PN2\//.test(url)
+        ? new Response(JSON.stringify({ error: { code: 132001, message: "not found" } }), {
+            status: 404,
+          })
+        : new Response(JSON.stringify({ messages: [{ id: "wamid.pn1" }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    await runFlows(rpc, {
+      whatsapp: {
+        token: "tok",
+        phoneNumberId: "PN1",
+        extra: [{ token: "tok2", phoneNumberId: "PN2" }],
+        fetchImpl: impl,
+        live: true,
+      },
+    });
+    const [row] =
+      await sql!`select status, result from crm.messages where message_id = ${m!["message_id"]}`;
+    assert.equal(row!["status"], "SENT");
+    assert.equal((row!["result"] as any).phone_number_id, "PN1");
+    assert.equal((row!["result"] as any).wamid, "wamid.pn1");
+    assert.ok(calls.length <= 2 && /\/PN1\//.test(calls.at(-1)!), calls.join(" "));
+  });
 });

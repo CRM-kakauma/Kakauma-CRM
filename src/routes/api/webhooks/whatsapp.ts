@@ -52,9 +52,12 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
         const { handleWhatsappWebhook, verifyMetaSignature } =
           await import("@/server/crm/whatsapp");
         // Meta's app secret or Coexy's webhook secret (both sign the body the same way)
-        const secrets = [env("COEXY_HMAC_SECRET"), env("WHATSAPP_APP_SECRET")].filter(
-          (x): x is string => !!x,
-        );
+        // (another number's channel may sign with its own: COEXY_HMAC_SECRET_2, _3…)
+        const secrets = [
+          env("COEXY_HMAC_SECRET"),
+          env("WHATSAPP_APP_SECRET"),
+          ...[2, 3, 4, 5, 6, 7, 8, 9].map((n) => env(`COEXY_HMAC_SECRET_${n}`)),
+        ].filter((x): x is string => !!x);
         if (!secrets.length)
           return Response.json(
             {

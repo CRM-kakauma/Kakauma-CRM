@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import {
   handleWhatsappWebhook,
+  numbersFor,
   verifyMetaSignature,
+  whatsappNumberDown,
   whatsappError,
   whatsappSend,
 } from "../../src/server/crm/whatsapp.ts";
@@ -133,6 +135,43 @@ describe("WhatsApp pela Coexy", () => {
     assert.equal(await verifyMetaSignature("outro", sig, raw), false);
   });
 
+  test("dois números: cada cliente sempre no mesmo, os clientes divididos entre eles", () => {
+    const pool = ["PN1", "PN2"];
+    const first = new Map<string, number>();
+    for (let i = 0; i < 200; i++) {
+      const id = `0000-cliente-${i}`;
+      const order = numbersFor(pool, id);
+      assert.deepEqual([...order].sort(), pool); // both, the other one as the backup
+      assert.deepEqual(numbersFor(pool, id), order); // always the same for this customer
+      first.set(order[0]!, (first.get(order[0]!) ?? 0) + 1);
+    }
+    assert.ok(first.get("PN1")! > 60 && first.get("PN2")! > 60, JSON.stringify([...first]));
+    assert.deepEqual(numbersFor(["PN1"], "x"), ["PN1"]);
+  });
+
+  test("só passa para o outro número quando o problema é do número", () => {
+    const r = (httpStatus: number | null, body: unknown, error?: string) => ({
+      ok: false,
+      permanent: false,
+      httpStatus,
+      body,
+      ...(error ? { error } : {}),
+    });
+    // the number / account cannot send: try the other one
+    assert.equal(whatsappNumberDown(r(404, { error: { code: 132001 } })), true); // template missing
+    assert.equal(whatsappNumberDown(r(400, { error: { code: 131042 } })), true); // payment
+    assert.equal(whatsappNumberDown(r(429, {})), true);
+    assert.equal(whatsappNumberDown(r(null, null, "fetch failed")), true);
+    assert.equal(
+      whatsappNumberDown(r(400, { error: "x" }, "Número desconectado na Coexy: reconecte")),
+      true,
+    );
+    // the customer's own problem: the other number would fail the same way
+    assert.equal(whatsappNumberDown(r(400, { error: { code: 131026 } })), false);
+    assert.equal(whatsappNumberDown(r(400, { error: { code: 131047 } })), false);
+    assert.equal(whatsappNumberDown(r(400, { error: { code: 131050 } })), false);
+  });
+
   test("com WHATSAPP_PROVIDER=coexy os fluxos saem pela Coexy, não pela Evolution", async () => {
     const keep = { ...process.env };
     Object.assign(process.env, {
@@ -151,6 +190,16 @@ describe("WhatsApp pela Coexy", () => {
       const wa = whatsappConfig()!;
       assert.equal(wa.baseUrl, PROXY);
       assert.equal(wa.coexy, true);
+      assert.deepEqual(wa.extra, []);
+      // another number (another Coexy channel / Meta account) shares the sends
+      Object.assign(process.env, {
+        WHATSAPP_TOKEN_2: "TOKEN_2",
+        WHATSAPP_PHONE_NUMBER_ID_2: "PN2",
+        WHATSAPP_WABA_ID_2: "WABA2",
+      });
+      assert.deepEqual(whatsappConfig()!.extra, [
+        { token: "TOKEN_2", phoneNumberId: "PN2", wabaId: "WABA2" },
+      ]);
       process.env["WHATSAPP_PROVIDER"] = "";
       assert.equal(evolutionConfig()?.instance, "kakauma"); // without the switch: Evolution as before
     } finally {

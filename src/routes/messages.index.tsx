@@ -3,6 +3,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Mail, MessageCircle, MessageSquareText, Plus, Smartphone } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { ExpandLinksButton } from "@/components/crm/expand-links";
+import { WaLinkNumbersButton } from "@/components/crm/wa-link-numbers";
 import { ApiErrorBox, Empty, Loading, Pill, RequireAuth } from "@/components/crm/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -69,6 +70,7 @@ function Messages({ me }: { me: Me }) {
         description="Modelos de e-mail, SMS, WhatsApp e RCS usados pelos fluxos. Cada um tem um simulador que mostra exatamente o que o cliente vai receber."
         help="mensagens"
       >
+        {canEdit && <WaLinkNumbersButton />}
         {canEdit && <ExpandLinksButton />}
       </PageHeader>
 

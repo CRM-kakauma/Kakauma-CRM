@@ -11,8 +11,14 @@ export const Route = createFileRoute("/api/crm/channels")({
       GET: async ({ request }) => {
         const { getSession, json } = await import("@/server/crm/auth.server");
         const { env } = await import("@/server/crm/supabase.server");
-        const { evolutionConfig, linkTracking, pushfyConfig, resendConfig, whatsappConfig } =
-          await import("@/server/crm/pipeline.server");
+        const {
+          evolutionConfig,
+          linkTracking,
+          pushfyConfig,
+          resendConfig,
+          whatsappConfig,
+          whatsappNumbers,
+        } = await import("@/server/crm/pipeline.server");
         const { evolutionStatus } = await import("@/server/crm/evolution");
         const { whatsappNumber } = await import("@/server/crm/whatsapp");
         const { pushfyBalance } = await import("@/server/crm/pushfy");
@@ -54,6 +60,26 @@ export const Route = createFileRoute("/api/crm/channels")({
             waError = (e as Error).message;
           }
         }
+        // the other official numbers (Coexy channels) that share the flows
+        const extra = await Promise.all(
+          Object.entries((!evo && whatsappNumbers()) || {})
+            .filter(([k]) => k !== "1")
+            .map(async ([key, c]) => {
+              try {
+                const n = await whatsappNumber(c);
+                return {
+                  key,
+                  templates: !!c.wabaId,
+                  display: n.ok ? (n.number["display_phone_number"] ?? null) : null,
+                  name: n.ok ? (n.number["verified_name"] ?? null) : null,
+                  quality: n.ok ? (n.number["quality_rating"] ?? null) : null,
+                  error: n.ok ? null : n.error,
+                };
+              } catch (e) {
+                return { key, templates: !!c.wabaId, error: (e as Error).message };
+              }
+            }),
+        );
         return json(
           {
             whatsapp: evo
@@ -89,6 +115,7 @@ export const Route = createFileRoute("/api/crm/channels")({
                         }
                       : null,
                     error: waError,
+                    others: extra,
                   }
                 : { configured: false },
             pushfy: cfg

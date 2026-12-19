@@ -432,7 +432,16 @@ export async function runMessages(rpc: Rpc, opts: MessageOptions = {}) {
       continue;
     }
 
-    const wa = (m.wa_sender && opts.whatsappNumbers?.[m.wa_sender]) || opts.whatsapp;
+    // another official number sends it with its own template (rendered.alt); a message whose
+    // template has no equivalent there always goes by number 1
+    const altOf = (k: string) =>
+      (rendered as { alt?: Record<string, unknown> } | null)?.alt?.[k] as unknown;
+    const viaOther =
+      !!m.wa_sender &&
+      m.wa_sender !== "1" &&
+      !!opts.whatsappNumbers?.[m.wa_sender] &&
+      (!(rendered as { meta?: unknown } | null)?.meta || !!altOf(m.wa_sender));
+    const wa = viaOther ? opts.whatsappNumbers![m.wa_sender!] : opts.whatsapp;
     if (wa && m.channel === "whatsapp") {
       if (!wa.live && !m.is_test) {
         await complete("DRY_RUN", { reason: "whatsapp_not_live" });
@@ -443,13 +452,13 @@ export async function runMessages(rpc: Rpc, opts: MessageOptions = {}) {
         await complete("SKIPPED", null, "invalid_phone");
         continue;
       }
-      const sent = await whatsappSend(wa, to, rendered, m.message_id);
+      const sender = viaOther ? m.wa_sender! : "1";
+      const payload = viaOther ? (altOf(sender) ?? rendered) : rendered;
+      const sent = await whatsappSend(wa, to, payload, m.message_id);
       const result = {
         provider: "whatsapp",
         to,
-        ...(m.wa_sender && opts.whatsappNumbers
-          ? { number: m.wa_sender, phone_number_id: wa.phoneNumberId }
-          : {}),
+        ...(opts.whatsappNumbers ? { number: sender, phone_number_id: wa.phoneNumberId } : {}),
         ...(sent.id ? { wamid: sent.id } : {}),
         http_status: sent.httpStatus,
         response: sent.body,

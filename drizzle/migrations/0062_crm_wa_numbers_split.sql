@@ -6,6 +6,8 @@
 --   nova vai para o número com mais folga. Com todos cheios, a mensagem
 --   espera na fila. crm.messages.wa_sender guarda o número que enviou
 --   (vazio = número 1, o de antes).
+--   Cada número tem os seus modelos aprovados: uma mensagem com modelo só
+--   sai por outro número quando está ligada ao modelo dele (content.alt).
 -- =====================================================================
 
 alter table crm.messages add column if not exists wa_sender text;
@@ -28,6 +30,7 @@ declare
   v_used jsonb;          -- people per number in the last 24 h, read once per call
   v_sender text;
   v_best text;
+  v_ok text[];           -- numbers that can send this message (its template exists there)
 begin
   for m in
     select ms.*, t.purpose, t.content, t.archived, f.key as fkey, coalesce(en.is_test, false) as test
@@ -93,12 +96,16 @@ begin
     -- is full, the message waits in the queue until a 24 h window frees a place.
     v_sender := null;
     if m.channel = 'whatsapp' then
+      select array_agg(s order by i) into v_ok from unnest(v_senders) with ordinality u(s, i)
+       where s = '1' or nullif(m.content #>> '{meta,name}', '') is null
+          or nullif(m.content #>> array['alt', s, 'meta', 'name'], '') is not null;
+      v_ok := coalesce(v_ok, array['1']);
       select coalesce(x.wa_sender, '1') into v_sender from crm.messages x
        where x.customer_id = m.customer_id and x.channel = 'whatsapp' and x.message_id <> m.message_id
          and x.status in ('SENT','PROCESSING') and coalesce(x.executed_at, x.updated_at) > now() - interval '30 days'
        order by coalesce(x.executed_at, x.updated_at) desc limit 1;
-      if not (v_sender = any(v_senders)) then v_sender := null; end if;
-      if not m.test and (v_wa_limit > 0 or array_length(v_senders, 1) > 1) and not (v_sender is not null and exists (
+      if not (v_sender = any(v_ok)) then v_sender := null; end if;
+      if not m.test and (v_wa_limit > 0 or array_length(v_ok, 1) > 1) and not (v_sender is not null and exists (
            select 1 from crm.messages x where x.customer_id = m.customer_id and x.channel = 'whatsapp'
               and coalesce(x.wa_sender, '1') = v_sender and x.message_id <> m.message_id
               and x.status in ('SENT','PROCESSING') and coalesce(x.executed_at, x.updated_at) > now() - interval '24 hours')) then
@@ -114,7 +121,7 @@ begin
           v_sender := null;
         end if;
         if v_sender is null then
-          select s into v_best from unnest(v_senders) with ordinality u(s, i)
+          select s into v_best from unnest(v_ok) with ordinality u(s, i)
            where v_wa_limit = 0 or (v_used ->> s)::int < v_wa_limit
            order by (v_used ->> s)::int, i limit 1;
           v_sender := v_best;
@@ -124,7 +131,7 @@ begin
             select min(t) + interval '24 hours' + interval '1 minute' into v_wa_free
               from (select min(coalesce(x.executed_at, x.updated_at)) as t from crm.messages x
                      where x.channel = 'whatsapp' and x.status in ('SENT','PROCESSING')
-                       and coalesce(x.wa_sender, '1') = any(v_senders)
+                       and coalesce(x.wa_sender, '1') = any(v_ok)
                        and coalesce(x.executed_at, x.updated_at) > now() - interval '24 hours'
                      group by coalesce(x.wa_sender, '1'), x.customer_id) w;
             v_wa_free := greatest(coalesce(v_wa_free, now() + interval '1 hour'), now() + interval '5 minutes');

@@ -26,6 +26,15 @@ interface Channels {
     webhook?: boolean;
     number?: { display?: string; name?: string; quality?: string; tier?: string } | null;
     error?: string | null;
+    /** other official numbers sharing the flows ("2", "3"…) */
+    others?: {
+      key: string;
+      templates: boolean;
+      display?: string | null;
+      name?: string | null;
+      quality?: string | null;
+      error?: string | null;
+    }[];
   };
   pushfy: {
     configured: boolean;
@@ -398,6 +407,14 @@ function WhatsappRow({ wa, isAdmin }: { wa: Channels["whatsapp"]; isAdmin: boole
             ? `Número ${n.display ?? "?"}${n.name ? ` (${n.name})` : ""}${n.quality ? ` · ${QUALITY[n.quality] ?? n.quality}` : ""}.`
             : ""),
         missing.length ? `Falta: ${missing.join("; ")}.` : "",
+        ...(wa.others ?? []).map((o) =>
+          o.error
+            ? `Número ${o.key}: erro (${o.error}).`
+            : `Número ${o.key}: ${o.display ?? "?"}${o.name ? ` (${o.name})` : ""}${o.quality ? ` · ${QUALITY[o.quality] ?? o.quality}` : ""}${o.templates ? "" : ` · falta WHATSAPP_WABA_ID_${o.key}`}.`,
+        ),
+        (wa.others ?? []).length
+          ? "Os números dividem os fluxos (cada um com o seu limite por dia); cada mensagem precisa estar ligada ao modelo de cada número."
+          : "",
         "Fora da janela de 24h só saem modelos aprovados na Meta: vincule o modelo na mensagem.",
       ]
         .filter(Boolean)

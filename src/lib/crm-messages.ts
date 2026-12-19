@@ -63,6 +63,12 @@ export interface WhatsappContent {
   footer?: string;
   buttons?: WhatsappButton[];
   meta?: WhatsappMeta | null;
+  /**
+   * The same message on the other official numbers ("2", "3"…): each number has its own
+   * approved templates (other names), so each one keeps its template and its variables here.
+   * A number without an entry never sends this message.
+   */
+  alt?: Record<string, WhatsappContent> | null;
 }
 export interface RcsCard {
   title: string;
@@ -369,7 +375,16 @@ export function renderMessage(channel: Channel, content: Content, vars: Record<s
     }
     case "whatsapp": {
       const c = content as WhatsappContent;
-      if (c.meta?.name) return renderWhatsappMeta(c, c.meta, r);
+      if (c.meta?.name) {
+        const main = renderWhatsappMeta(c, c.meta, r);
+        const alt = Object.entries(c.alt ?? {}).filter(([, a]) => a?.meta?.name);
+        return alt.length
+          ? {
+              ...main,
+              alt: Object.fromEntries(alt.map(([k, a]) => [k, renderWhatsappMeta(a, a.meta!, r)])),
+            }
+          : main;
+      }
       return {
         category: c.category,
         header:

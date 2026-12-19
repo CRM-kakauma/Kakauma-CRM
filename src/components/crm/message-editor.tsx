@@ -32,7 +32,13 @@ import { SmsMeter } from "@/components/crm/simulators";
 import { mapText, ownDomain, tagText, tagUrl, type UtmContext } from "@/lib/crm-utm";
 import { useChannels } from "@/components/crm/channels";
 import { useQuery } from "@tanstack/react-query";
-import { contentFromTemplate, usableTemplates, type MetaTemplate } from "@/lib/crm-whatsapp";
+import {
+  altFromTemplate,
+  bestTemplateMatch,
+  contentFromTemplate,
+  usableTemplates,
+  type MetaTemplate,
+} from "@/lib/crm-whatsapp";
 import { toast } from "sonner";
 import { crmCall, useCrm } from "@/lib/crm-api";
 import {
@@ -760,14 +766,19 @@ function SmsEditor({
 
 // ------------------------------------------------------------------ WhatsApp
 
-function useWaTemplates(enabled: boolean) {
+export function useWaTemplates(enabled: boolean, number = "1") {
   return useQuery({
-    queryKey: ["crm-wa-templates"],
+    queryKey: ["crm-wa-templates", number],
     enabled,
     staleTime: 5 * 60_000,
     retry: false,
     queryFn: async () => {
-      const res = await fetch("/api/crm/whatsapp/templates", { credentials: "same-origin" });
+      const res = await fetch(
+        number === "1"
+          ? "/api/crm/whatsapp/templates"
+          : `/api/crm/whatsapp/templates?number=${encodeURIComponent(number)}`,
+        { credentials: "same-origin" },
+      );
       const body = (await res.json().catch(() => ({}))) as {
         templates?: MetaTemplate[];
         message?: string;
@@ -833,7 +844,8 @@ function WaTemplateLink({ c, set }: { c: WhatsappContent; set: (c: WhatsappConte
             value={current}
             onValueChange={(v) => {
               const t = usable.find((x) => id(x) === v);
-              if (t) set(contentFromTemplate(t, c));
+              // the links to the other numbers stay
+              if (t) set({ ...contentFromTemplate(t, c), ...(c.alt ? { alt: c.alt } : {}) });
             }}
           >
             <SelectTrigger className="h-9">
@@ -955,6 +967,163 @@ function WaTemplateParams({ c, set }: { c: WhatsappContent; set: (c: WhatsappCon
   );
 }
 
+/**
+ * Other official numbers sharing the flows: each has its own approved templates, so the message
+ * is linked to the equivalent template of each number (suggested by the text). Without it, the
+ * message only goes out by number 1.
+ */
+function WaOtherNumbers({ c, set }: { c: WhatsappContent; set: (c: WhatsappContent) => void }) {
+  const { data: ch } = useChannels();
+  const others = ch?.whatsapp?.others ?? [];
+  if (!others.length || !c.meta?.name) return null;
+  return (
+    <div className="space-y-3">
+      {others.map((o) => (
+        <WaAltNumber
+          key={o.key}
+          number={o.key}
+          label={o.display ?? o.name ?? null}
+          canList={o.templates}
+          c={c}
+          set={set}
+        />
+      ))}
+    </div>
+  );
+}
+
+function WaAltNumber({
+  number,
+  label,
+  canList,
+  c,
+  set,
+}: {
+  number: string;
+  label: string | null;
+  canList: boolean;
+  c: WhatsappContent;
+  set: (c: WhatsappContent) => void;
+}) {
+  const q = useWaTemplates(canList, number);
+  const usable = usableTemplates(q.data ?? []);
+  const id = (t: { name: string; language: string }) => `${t.name}|${t.language}`;
+  const alt = c.alt?.[number] ?? null;
+  const current = alt?.meta ? id(alt.meta) : "";
+  const suggestion = q.data ? bestTemplateMatch(c, q.data) : null;
+  const link = (t: MetaTemplate) =>
+    set({ ...c, alt: { ...(c.alt ?? {}), [number]: altFromTemplate(t, c) } });
+  const unlink = () => {
+    const rest = { ...(c.alt ?? {}) };
+    delete rest[number];
+    set({ ...c, alt: Object.keys(rest).length ? rest : null });
+  };
+  return (
+    <div className="space-y-2 rounded-lg border border-border p-3">
+      <div className="flex items-center justify-between gap-2">
+        <Label>
+          Número {number}
+          {label ? ` · ${label}` : ""}: modelo equivalente
+        </Label>
+        {canList && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7"
+            onClick={() => void q.refetch()}
+            disabled={q.isFetching}
+          >
+            <RefreshCw className={cn("size-3.5", q.isFetching && "animate-spin")} /> Atualizar
+          </Button>
+        )}
+      </div>
+      {!canList ? (
+        <p className="text-xs text-muted-foreground">
+          Coloque WHATSAPP_WABA_ID_{number} no Cloudflare para listar os modelos deste número.
+        </p>
+      ) : q.error ? (
+        <p className="text-xs text-danger">{(q.error as Error).message}</p>
+      ) : (
+        <Select
+          value={current}
+          onValueChange={(v) => {
+            const t = usable.find((x) => id(x) === v);
+            if (t) link(t);
+          }}
+        >
+          <SelectTrigger className="h-9">
+            <SelectValue placeholder={q.isLoading ? "Carregando…" : "Escolha o modelo"} />
+          </SelectTrigger>
+          <SelectContent>
+            {usable.map((t) => (
+              <SelectItem key={id(t)} value={id(t)}>
+                {t.name} · {t.language} · {t.category.toLowerCase()}
+              </SelectItem>
+            ))}
+            {alt?.meta && !usable.some((t) => id(t) === current) && (
+              <SelectItem value={current}>
+                {alt.meta.name} · {alt.meta.language} (não aprovado agora)
+              </SelectItem>
+            )}
+          </SelectContent>
+        </Select>
+      )}
+      {suggestion && id(suggestion.template) !== current && (
+        <div className="flex items-center justify-between gap-2 rounded-md bg-muted/60 px-2 py-1.5 text-xs">
+          <span>
+            Sugestão: <b>{suggestion.template.name}</b> (texto {Math.round(suggestion.score * 100)}%
+            parecido)
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 shrink-0"
+            onClick={() => link(suggestion.template)}
+          >
+            Usar
+          </Button>
+        </div>
+      )}
+      {alt?.meta ? (
+        <>
+          <div className="flex items-center justify-between gap-2 rounded-md bg-primary-soft px-2 py-1.5 text-xs text-primary">
+            <span>
+              Pelo número {number} sai <b>{alt.meta.name}</b>. As variáveis vieram da mensagem
+              principal, na mesma ordem: confira abaixo.
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 shrink-0"
+              onClick={unlink}
+            >
+              Desligar
+            </Button>
+          </div>
+          <details className="text-sm">
+            <summary className="cursor-pointer text-xs text-muted-foreground">
+              Texto e variáveis do número {number}
+            </summary>
+            <div className="mt-2">
+              <WaTemplateParams
+                c={alt}
+                set={(a) => set({ ...c, alt: { ...(c.alt ?? {}), [number]: a } })}
+              />
+            </div>
+          </details>
+        </>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          Sem modelo no número {number}: esta mensagem só sai pelo número 1.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Store links in a WhatsApp message: in the send they become CRM short links that count clicks. */
 function WaLinkNote({ texts }: { texts: (string | undefined)[] }) {
   const { data: ch } = useChannels();
@@ -1000,6 +1169,7 @@ function WhatsappEditor({
       <div className="space-y-4">
         <WaTemplateLink c={c} set={set} />
         <WaTemplateParams c={c} set={set} />
+        <WaOtherNumbers c={c} set={set} />
         <UtmLinkBuilder utm={utm} />
       </div>
     );

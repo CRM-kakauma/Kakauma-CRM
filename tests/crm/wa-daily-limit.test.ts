@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import postgres from "postgres";
 import { ingestWebhook, type Rpc } from "../../src/server/crm/pipeline.ts";
 import { runFlows } from "../../src/server/crm/messages.ts";
+import { contentFromTemplate, altFromTemplate } from "../../src/lib/crm-whatsapp.ts";
 import { b4 } from "./fixtures.ts";
 import { makeRpc, resetCrm, TEST_DB_URL } from "./db.ts";
 
@@ -62,10 +63,11 @@ const abandon = async (who: string, phone: string, offer = "off_1") => {
 };
 /** Official API (Coexy) double: which number (phone_number_id in the path) sent to whom. */
 function official() {
-  const sent: { from: string; to: string }[] = [];
+  const sent: { from: string; to: string; template?: string }[] = [];
   const impl = (async (url: string, init: RequestInit = {}) => {
     const from = String(url).split("/").at(-2)!;
-    sent.push({ from, to: String(JSON.parse(String(init.body)).to) });
+    const body = JSON.parse(String(init.body)) as { to: string; template?: { name: string } };
+    sent.push({ from, to: String(body.to), template: body.template?.name });
     return new Response(JSON.stringify({ messages: [{ id: `wamid.${sent.length}` }] }), {
       status: 200,
     });
@@ -216,5 +218,65 @@ describe("WhatsApp daily limit", { skip: !sql && "CRM_TEST_DATABASE_URL not set"
     await abandon("Fabi", "(11) 96666-6666");
     await runFlows(rpc, evo.opts);
     assert.equal(evo.sent.length, 3);
+  });
+  test("a message with an approved template only uses number 2 when linked to its template", async () => {
+    const meta = (name: string) => ({
+      name,
+      language: "pt_BR",
+      status: "APPROVED",
+      category: "MARKETING",
+      components: [{ type: "BODY", text: "Oi {{1}}, esqueceu algo?" }],
+    });
+    const content = contentFromTemplate(meta("carrinho_v3"));
+    content.meta!.params = { "1": "{{first_name}}" };
+    await call("crm_upsert_template", {
+      p_key: "wl_meta",
+      p_name: "Carrinho modelo",
+      p_channel: "whatsapp",
+      p_purpose: "marketing",
+      p_content: content,
+    });
+    await sql!`update crm.flows set status = 'ARCHIVED' where key like 'wl_%'`;
+    await call("crm_save_flow", {
+      p_key: "wl_flow3",
+      p_name: "Carrinho modelo",
+      p_trigger_fact: "CHECKOUT_ABANDONED",
+      p_graph: {
+        nodes: [
+          { id: "start", type: "trigger", config: {} },
+          { id: "m", type: "send", config: { template_key: "wl_meta" } },
+        ],
+        edges: [{ source: "start", target: "m", handle: "next" }],
+      },
+    });
+    assert.equal(await call("crm_publish_flow", { p_key: "wl_flow3" }), 1);
+    await call("crm_update_setting", { p_key: "whatsapp_daily_limit", p_value: 2 });
+    await sql!`update crm.messages set executed_at = executed_at - interval '25 hours' where status = 'SENT'`;
+
+    // not linked: everything by number 1, even past its limit nothing goes by number 2
+    const wa = official();
+    for (const [i, who] of ["Lia", "Mel", "Nina"].entries())
+      await abandon(who, `(21) 98888-000${i}`, "off_3");
+    await runFlows(rpc, wa.opts);
+    assert.deepEqual(
+      wa.sent.map((s) => s.from),
+      ["PN1", "PN1"],
+    );
+    assert.equal((await message("Nina"))["status"], "QUEUED");
+
+    // linked to number 2's template: the waiting one goes by number 2, with that template
+    content.alt = { "2": altFromTemplate(meta("carrinho_k2"), content) };
+    await call("crm_upsert_template", {
+      p_key: "wl_meta",
+      p_name: "Carrinho modelo",
+      p_channel: "whatsapp",
+      p_purpose: "marketing",
+      p_content: content,
+    });
+    await sql!`update crm.messages set scheduled_for = now() where status = 'QUEUED'`;
+    await runFlows(rpc, wa.opts);
+    assert.equal(wa.sent.length, 3);
+    assert.deepEqual(wa.sent[2], { from: "PN2", to: wa.sent[2]!.to, template: "carrinho_k2" });
+    assert.equal(wa.sent[0]!.template, "carrinho_v3");
   });
 });

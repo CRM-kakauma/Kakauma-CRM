@@ -139,6 +139,7 @@ export function mapRenderedLinks<T>(channel: string, rendered: T, fn: (url: stri
             return to.startsWith(base) ? { ...b, url: to } : b;
           })
         : r["buttons"];
+      const alt = r["alt"] as Record<string, unknown> | null | undefined;
       return {
         ...r,
         body: text(r["body"]),
@@ -148,6 +149,14 @@ export function mapRenderedLinks<T>(channel: string, rendered: T, fn: (url: stri
           params: values(meta["params"]),
           header_params: values(meta["header_params"]),
         },
+        // the same message on the other numbers (their own templates)
+        ...(alt && typeof alt === "object"
+          ? {
+              alt: Object.fromEntries(
+                Object.entries(alt).map(([k, v]) => [k, mapRenderedLinks(channel, v, fn)]),
+              ),
+            }
+          : {}),
       } as T;
     }
     default:

@@ -67,3 +67,116 @@ export const usableTemplates = (list: MetaTemplate[]) =>
   list
     .filter((t) => t.status.toUpperCase() === "APPROVED")
     .sort((a, b) => a.name.localeCompare(b.name) || a.language.localeCompare(b.language));
+
+/** Text of a template for comparison: no accents, case, punctuation or variable names. */
+function plain(text: string | undefined) {
+  return (text ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\{\{\s*\w+\s*\}\}/g, " var ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** Pairs of letters of a text (Dice similarity: 1 = same text, 0 = nothing in common). */
+function bigrams(t: string) {
+  const out = new Map<string, number>();
+  for (let i = 0; i < t.length - 1; i++) {
+    const g = t.slice(i, i + 2);
+    out.set(g, (out.get(g) ?? 0) + 1);
+  }
+  return out;
+}
+export function textSimilarity(a: string | undefined, b: string | undefined) {
+  const x = plain(a);
+  const y = plain(b);
+  if (!x || !y) return x === y ? 1 : 0;
+  if (x === y) return 1;
+  const gx = bigrams(x);
+  const gy = bigrams(y);
+  let both = 0;
+  for (const [g, n] of gx) both += Math.min(n, gy.get(g) ?? 0);
+  return (2 * both) / (Math.max(x.length - 1, 0) + Math.max(y.length - 1, 0) || 1);
+}
+
+/** How close an approved template (of another number) is to a message: 0 … 1. */
+export function templateSimilarity(c: WhatsappContent, t: MetaTemplate) {
+  const other = contentFromTemplate(t);
+  const body = textSimilarity(c.body, other.body);
+  const sameShape =
+    (c.header?.type ?? "none") === (other.header?.type ?? "none") &&
+    waPlaceholders(c.body).length === waPlaceholders(other.body).length &&
+    (c.buttons ?? []).length === (other.buttons ?? []).length;
+  const sameLanguage = !c.meta || c.meta.language === t.language;
+  return body * (sameShape ? 1 : 0.85) * (sameLanguage ? 1 : 0.9);
+}
+
+/** The most similar approved template of another number (null when nothing is close enough). */
+export function bestTemplateMatch(c: WhatsappContent, list: MetaTemplate[], min = 0.6) {
+  let best: { template: MetaTemplate; score: number } | null = null;
+  for (const t of usableTemplates(list)) {
+    const score = templateSimilarity(c, t);
+    if (score >= min && (!best || score > best.score)) best = { template: t, score };
+  }
+  return best;
+}
+
+/**
+ * The message on another number: that number's template, with the values of the message's own
+ * template carried over in the order they appear (1st variable → 1st variable…). The header
+ * image and the values of link and code buttons go along too.
+ */
+export function altFromTemplate(t: MetaTemplate, main: WhatsappContent): WhatsappContent {
+  const prev = main.alt ? Object.values(main.alt).find((a) => a.meta?.name === t.name) : null;
+  const alt = contentFromTemplate(t, prev ?? null);
+  const m = main.meta;
+  if (!m || !alt.meta || prev) return alt;
+  const carry = (
+    fromKeys: string[],
+    from: Record<string, string> | undefined,
+    toKeys: string[],
+    named: boolean,
+  ) =>
+    Object.fromEntries(
+      toKeys.map((k, i) => {
+        const src = fromKeys[i];
+        const v = src === undefined ? "" : (from?.[src] ?? "");
+        // a named variable left empty means "the CRM variable with the same name"
+        return [k, v || (m.format === "named" && src ? `{{${src}}}` : named ? `{{${k}}}` : "")];
+      }),
+    );
+  const named = alt.meta.format === "named";
+  const headerKeys = (c: WhatsappContent) =>
+    c.header?.type === "text" ? waPlaceholders(c.header.text) : [];
+  const dynamic = (c: WhatsappContent, type: string) =>
+    (c.buttons ?? [])
+      .map((b, i) => ({ b, i }))
+      .filter(({ b }) =>
+        type === "url" ? b.type === "url" && waPlaceholders(b.url).length > 0 : b.type === type,
+      )
+      .map(({ i }) => String(i));
+  const buttonParams: Record<string, string> = {};
+  for (const type of ["url", "copy_code"]) {
+    const from = dynamic(main, type);
+    dynamic(alt, type).forEach((k, i) => {
+      const src = from[i];
+      if (src !== undefined && m.button_params?.[src]) buttonParams[k] = m.button_params[src];
+    });
+  }
+  const media = (h: WhatsappContent["header"]) =>
+    h?.type === "image" || h?.type === "video" || h?.type === "document";
+  return {
+    ...alt,
+    header:
+      media(alt.header) && alt.header?.type === main.header?.type
+        ? { ...alt.header!, url: main.header?.url ?? "" }
+        : (alt.header ?? { type: "none" }),
+    meta: {
+      ...alt.meta,
+      params: carry(waPlaceholders(main.body), m.params, waPlaceholders(alt.body), named),
+      header_params: carry(headerKeys(main), m.header_params, headerKeys(alt), named),
+      button_params: buttonParams,
+    },
+  };
+}

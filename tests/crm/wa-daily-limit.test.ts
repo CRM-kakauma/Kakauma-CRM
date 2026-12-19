@@ -38,7 +38,7 @@ function evolution() {
 }
 
 let n = 0;
-const abandon = async (who: string, phone: string) => {
+const abandon = async (who: string, phone: string, offer = "off_1") => {
   n++;
   const now = new Date(Date.now() - n * 1000).toISOString();
   const r = await ingestWebhook(
@@ -52,7 +52,7 @@ const abandon = async (who: string, phone: string) => {
           email: `${who}@example.com`,
           whatsapp: phone,
         },
-        offer: { id: "off_1", name: "off_1", quantity: 1, original_price: 100 },
+        offer: { id: offer, name: offer, quantity: 1, original_price: 100 },
         created_at: now,
         updated_at: now,
       }),
@@ -60,6 +60,30 @@ const abandon = async (who: string, phone: string) => {
   );
   assert.ok(r.status < 300, JSON.stringify(r.body));
 };
+/** Official API (Coexy) double: which number (phone_number_id in the path) sent to whom. */
+function official() {
+  const sent: { from: string; to: string }[] = [];
+  const impl = (async (url: string, init: RequestInit = {}) => {
+    const from = String(url).split("/").at(-2)!;
+    sent.push({ from, to: String(JSON.parse(String(init.body)).to) });
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.${sent.length}` }] }), {
+      status: 200,
+    });
+  }) as unknown as typeof fetch;
+  const cfg = (id: string) => ({
+    token: "T",
+    phoneNumberId: id,
+    baseUrl: "https://api.coexy.example/functions/v1/meta-proxy",
+    coexy: true,
+    live: true,
+    fetchImpl: impl,
+  });
+  return {
+    sent,
+    opts: { whatsapp: cfg("PN1"), whatsappNumbers: { "1": cfg("PN1"), "2": cfg("PN2") } },
+  };
+}
+
 const message = async (who: string) =>
   (
     await sql!`select m.status, m.scheduled_for from crm.messages m join crm.customers c using (customer_id)
@@ -139,6 +163,49 @@ describe("WhatsApp daily limit", { skip: !sql && "CRM_TEST_DATABASE_URL not set"
     await runFlows(rpc, evo.opts);
     assert.equal(evo.sent.length, 3);
     assert.equal((await message("Caio"))["status"], "SENT");
+  });
+
+  test("two numbers share the flow, each with its own limit", async () => {
+    await sql!`update crm.messages set executed_at = executed_at - interval '25 hours' where status = 'SENT'`;
+    await call("crm_update_setting", { p_key: "whatsapp_daily_limit", p_value: 2 });
+    const wa = official();
+    for (const [i, who] of ["Gabi", "Hugo", "Iara", "Joao", "Kika"].entries())
+      await abandon(who, `(11) 97777-000${i}`);
+    await runFlows(rpc, wa.opts);
+    assert.equal(wa.sent.length, 4, "2 per number");
+    assert.equal(wa.sent.filter((s) => s.from === "PN1").length, 2);
+    assert.equal(wa.sent.filter((s) => s.from === "PN2").length, 2);
+    assert.equal((await message("Kika"))["status"], "QUEUED", "both full: waits");
+    const [r] = await sql!`select count(*)::int n from crm.messages
+                            where status = 'SENT' and result ->> 'phone_number_id' is not null`;
+    assert.equal(r!["n"], 4, "the number is recorded in the result");
+
+    // a day later each person stays on the number they talk to
+    const before = new Map(wa.sent.map((s) => [s.to, s.from]));
+    await sql!`update crm.messages set executed_at = executed_at - interval '25 hours' where status = 'SENT'`;
+    await sql!`delete from crm.messages where status = 'QUEUED'`;
+    await call("crm_update_setting", { p_key: "whatsapp_daily_limit", p_value: 0 });
+    // a second flow (each flow enrolls a person once)
+    await sql!`update crm.flows set status = 'ARCHIVED' where key = 'wl_flow'`;
+    await call("crm_save_flow", {
+      p_key: "wl_flow2",
+      p_name: "Carrinho abandonado 2",
+      p_trigger_fact: "CHECKOUT_ABANDONED",
+      p_graph: {
+        nodes: [
+          { id: "start", type: "trigger", config: {} },
+          { id: "m", type: "send", config: { template_key: "wl_cart" } },
+        ],
+        edges: [{ source: "start", target: "m", handle: "next" }],
+      },
+    });
+    assert.equal(await call("crm_publish_flow", { p_key: "wl_flow2" }), 1);
+    wa.sent.length = 0;
+    for (const [i, who] of ["Gabi", "Hugo", "Iara", "Joao"].entries())
+      await abandon(who, `(11) 97777-000${i}`, "off_2");
+    await runFlows(rpc, wa.opts);
+    assert.equal(wa.sent.length, 4);
+    for (const s of wa.sent) assert.equal(s.from, before.get(s.to), `${s.to} stays on its number`);
   });
 
   test("0 turns the limit off", async () => {

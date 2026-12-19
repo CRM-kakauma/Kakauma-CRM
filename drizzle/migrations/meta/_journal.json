@@ -435,6 +435,13 @@
       "when": 1794527068474,
       "tag": "0061_crm_wa_daily_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1794530668474,
+      "tag": "0062_crm_wa_numbers_split",
+      "breakpoints": true
     }
   ]
 }

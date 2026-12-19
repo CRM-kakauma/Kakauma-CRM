@@ -47,6 +47,8 @@ interface ClaimedMessage {
   flow_key: string | null;
   /** fired by "Disparar teste" for contacts chosen by hand */
   is_test?: boolean;
+  /** which official WhatsApp number sends it ("1", "2"…), when there is more than one */
+  wa_sender?: string | null;
 }
 
 export interface MessageOptions {
@@ -54,6 +56,11 @@ export interface MessageOptions {
   pushfy?: (PushfyConfig & { live: boolean }) | undefined;
   resend?: (ResendConfig & { live: boolean }) | undefined;
   whatsapp?: (WhatsappConfig & { live: boolean }) | undefined;
+  /**
+   * Several official numbers (key "1" = `whatsapp`): the database picks one per message, keeping
+   * each person on the number they already talk to and each number within its daily limit.
+   */
+  whatsappNumbers?: Record<string, WhatsappConfig & { live: boolean }> | undefined;
   /** WhatsApp through Evolution API; takes the place of the official API when set */
   evolution?: (EvolutionConfig & { live: boolean }) | undefined;
   webhookUrl?: string | undefined;
@@ -206,7 +213,13 @@ export async function runMessages(rpc: Rpc, opts: MessageOptions = {}) {
     console.error("[crm] rcs sms fallback", e.message);
     return [];
   });
-  const { data, error } = await rpc("crm_claim_messages", { p_limit: opts.limit ?? 100 });
+  const senders = opts.whatsappNumbers ? Object.keys(opts.whatsappNumbers) : null;
+  let { data, error } = senders
+    ? await rpc("crm_claim_messages", { p_limit: opts.limit ?? 100, p_wa_senders: senders })
+    : await rpc("crm_claim_messages", { p_limit: opts.limit ?? 100 });
+  // before the database update that splits WhatsApp between numbers: everything by number 1
+  if (error && senders && /crm_claim_messages|p_wa_senders/.test(error.message))
+    ({ data, error } = await rpc("crm_claim_messages", { p_limit: opts.limit ?? 100 }));
   if (error) throw new Error(error.message);
   const out: FlowSummary["messages"] = [...fallbacks];
   const doFetch = opts.fetchImpl ?? fetch;
@@ -419,8 +432,9 @@ export async function runMessages(rpc: Rpc, opts: MessageOptions = {}) {
       continue;
     }
 
-    if (opts.whatsapp && m.channel === "whatsapp") {
-      if (!opts.whatsapp.live && !m.is_test) {
+    const wa = (m.wa_sender && opts.whatsappNumbers?.[m.wa_sender]) || opts.whatsapp;
+    if (wa && m.channel === "whatsapp") {
+      if (!wa.live && !m.is_test) {
         await complete("DRY_RUN", { reason: "whatsapp_not_live" });
         continue;
       }
@@ -429,10 +443,13 @@ export async function runMessages(rpc: Rpc, opts: MessageOptions = {}) {
         await complete("SKIPPED", null, "invalid_phone");
         continue;
       }
-      const sent = await whatsappSend(opts.whatsapp, to, rendered, m.message_id);
+      const sent = await whatsappSend(wa, to, rendered, m.message_id);
       const result = {
         provider: "whatsapp",
         to,
+        ...(m.wa_sender && opts.whatsappNumbers
+          ? { number: m.wa_sender, phone_number_id: wa.phoneNumberId }
+          : {}),
         ...(sent.id ? { wamid: sent.id } : {}),
         http_status: sent.httpStatus,
         response: sent.body,

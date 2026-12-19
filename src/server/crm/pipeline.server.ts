@@ -109,6 +109,23 @@ export function whatsappConfig() {
   };
 }
 /**
+ * More official numbers (other Coexy channels) sharing the flows, each with its own daily limit:
+ * WHATSAPP_TOKEN_2 + WHATSAPP_PHONE_NUMBER_ID_2 (and _3 … _5; WHATSAPP_WABA_ID_n optional).
+ * Number 1 is the one in whatsappConfig(). Undefined when there is only one.
+ */
+export function whatsappNumbers() {
+  const main = whatsappConfig();
+  if (!main) return undefined;
+  const all: Record<string, NonNullable<ReturnType<typeof whatsappConfig>>> = { "1": main };
+  for (let n = 2; n <= 5; n++) {
+    const token = env(`WHATSAPP_TOKEN_${n}`);
+    const phoneNumberId = env(`WHATSAPP_PHONE_NUMBER_ID_${n}`);
+    if (token && phoneNumberId)
+      all[String(n)] = { ...main, token, phoneNumberId, wabaId: env(`WHATSAPP_WABA_ID_${n}`) };
+  }
+  return Object.keys(all).length > 1 ? all : undefined;
+}
+/**
  * WhatsApp through Evolution API (unofficial) when EVOLUTION_API_URL + EVOLUTION_API_KEY +
  * EVOLUTION_INSTANCE are set — it takes the place of the official API. Real sends from flows
  * only with WHATSAPP_LIVE=true (tests go out before). EVOLUTION_DELAY_MS: "digitando…" before
@@ -141,6 +158,7 @@ export const runFlows = (limit = 100, budgetMs?: number) =>
     pushfy: pushfyConfig(),
     resend: resendConfig(),
     whatsapp: whatsappConfig(),
+    whatsappNumbers: whatsappNumbers(),
     evolution: evolutionConfig(),
     links: linkTracking(),
     webhookUrl: env("CRM_AUTOMATION_WEBHOOK_URL"),

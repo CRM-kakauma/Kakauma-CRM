@@ -449,6 +449,13 @@
       "when": 1794534268474,
       "tag": "0063_crm_short_link_not_test",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1794537868474,
+      "tag": "0064_crm_short_link_button",
+      "breakpoints": true
     }
   ]
 }

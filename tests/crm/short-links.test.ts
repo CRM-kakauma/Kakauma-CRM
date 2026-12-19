@@ -134,5 +134,56 @@ describe(
       const alone = await rpc2!("crm_open_short_link", { p_code: code });
       assert.match(String(alone.data), /utm_campaign=teste001&/);
     });
+
+    test("a short link in an approved WhatsApp button (.../l/{{1}}) counts for its flow", async () => {
+      const made = await rpc2!("crm_create_short_link", {
+        p_url:
+          "https://kakauma.com.br/sl-test-wa?utm_source=whatsapp&utm_medium=crm&utm_campaign=nome_do_fluxo&utm_content=wa",
+      });
+      const code = (made.data as { code: string }).code;
+      for (const r of [
+        await rpc2!("crm_upsert_template", {
+          p_key: "sl_wa",
+          p_name: "Carrinho wpp3",
+          p_channel: "whatsapp",
+          p_purpose: "marketing",
+          p_content: {
+            category: "marketing",
+            header: { type: "none" },
+            body: "Oi {{1}}",
+            footer: "",
+            buttons: [
+              { type: "url", text: "Ver", url: "https://kakauma.andorinhacrm.workers.dev/l/{{1}}" },
+            ],
+            meta: {
+              name: "carrinho_v3",
+              language: "pt_BR",
+              format: "positional",
+              params: { "1": "{{first_name}}" },
+              button_params: { "0": code },
+            },
+          },
+        }),
+        await rpc2!("crm_save_flow", {
+          p_key: "sl_wa_flow",
+          p_name: "Carrinho abandonado WhatsApp",
+          p_trigger_fact: "CHECKOUT_ABANDONED",
+          p_graph: {
+            nodes: [
+              { id: "start", type: "trigger", config: {} },
+              { id: "m", type: "send", config: { template_key: "sl_wa" } },
+            ],
+            edges: [{ source: "start", target: "m", handle: "next" }],
+          },
+        }),
+      ])
+        assert.equal(r.error, null, r.error?.message);
+      const opened = await rpc2!("crm_open_short_link", { p_code: code });
+      assert.match(
+        String(opened.data),
+        /utm_campaign=carrinho_abandonado_whatsapp&utm_content=carrinho_wpp3/,
+      );
+      await sql2!`update crm.flows set status = 'ARCHIVED' where key = 'sl_wa_flow'`;
+    });
   },
 );

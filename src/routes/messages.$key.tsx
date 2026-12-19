@@ -355,7 +355,11 @@ function useFlowsUsing(templateKey: string) {
             return nodes.some((n) => n.config?.template_key === templateKey) ? f.name : null;
           }),
       );
-      return found.filter((n): n is string => !!n);
+      // test flows ("teste…") last: links and sales count for the real flow
+      const isTest = (n: string) => /^\s*teste/i.test(n);
+      return found
+        .filter((n): n is string => !!n)
+        .sort((a, b) => Number(isTest(a)) - Number(isTest(b)));
     },
   });
 }

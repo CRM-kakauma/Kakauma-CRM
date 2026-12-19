@@ -624,15 +624,25 @@ function UtmLinkBuilder({ utm }: { utm?: UtmContext | undefined }) {
       .writeText(text)
       .then(() => toast.success("Link copiado"))
       .catch(() => toast.error("Não foi possível copiar; selecione e copie à mão"));
+  // a CRM short link is shared by every flow that sends the message: it goes out with
+  // utm_campaign=nome_do_fluxo and the click fills in the flow that sent it (never a "teste…"
+  // flow when a real one uses the message). The long link keeps the flow's name.
+  const shortUrl = (() => {
+    try {
+      return tagUrl(new URL(page.trim()).toString(), { ...utm, campaign: "nome_do_fluxo" });
+    } catch {
+      return url;
+    }
+  })();
   const shorten = async () => {
     setBusy(true);
     try {
-      const r = await crmCall<{ code: string }>("crm_create_short_link", { p_url: url });
+      const r = await crmCall<{ code: string }>("crm_create_short_link", { p_url: shortUrl });
       // VITE_SHORT_LINK_BASE: a short domain of yours pointing to this CRM (e.g. https://k.kakauma.com.br)
       const base =
         (import.meta.env["VITE_SHORT_LINK_BASE"] as string | undefined)?.replace(/\/+$/, "") ||
         window.location.origin;
-      setShort({ long: url, url: `${base}/l/${r.code}` });
+      setShort({ long: shortUrl, url: `${base}/l/${r.code}` });
     } catch (e) {
       toast.error("Não encurtou", { description: (e as Error).message });
     } finally {
@@ -644,8 +654,9 @@ function UtmLinkBuilder({ utm }: { utm?: UtmContext | undefined }) {
       <p className="text-xs font-medium">Gerar link com UTM (para encurtar)</p>
       <p className="mt-0.5 text-[11px] text-muted-foreground">
         Cole a página do site. O link abaixo já tem canal ({utm.channel}), fluxo e mensagem. Clique
-        em “Encurtar” e use o link curto no texto (ou copie o longo para outro encurtador) — o CRM
-        não mexe em link curto.
+        em “Encurtar” e use o link curto no texto: no clique, o CRM preenche o fluxo que enviou a
+        mensagem (nunca um fluxo “teste…”). Link longo copiado para outro encurtador fica com o
+        fluxo fixo.
       </p>
       <Input
         value={page}
@@ -680,7 +691,7 @@ function UtmLinkBuilder({ utm }: { utm?: UtmContext | undefined }) {
           </Button>
         </div>
       )}
-      {!problem && short?.long === url && (
+      {!problem && short?.long === shortUrl && (
         <div className="mt-2 flex items-center gap-2">
           <code className="min-w-0 flex-1 break-all rounded bg-primary-soft px-2 py-1.5 text-xs font-medium text-primary">
             {short.url}

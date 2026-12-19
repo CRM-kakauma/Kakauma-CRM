@@ -54,7 +54,7 @@ describe(
     const sql2 = TEST_DB_URL ? postgres(TEST_DB_URL, { max: 1, onnotice: () => {} }) : null;
     const rpc2 = sql2 ? makeRpc(sql2) : null;
     after(async () => {
-      await sql2!`update crm.flows set status = 'ARCHIVED' where key = 'sl_flow'`;
+      await sql2!`update crm.flows set status = 'ARCHIVED' where key in ('sl_flow', 'sl_teste')`;
       await sql2!`delete from crm.short_links where url like '%sl-test%'`;
       await sql2?.end();
     });
@@ -108,6 +108,31 @@ describe(
         flows.find((f) => f.campaign === "nome_do_fluxo"),
         undefined,
       );
+    });
+
+    test("a newer test flow with the same message never takes the click", async () => {
+      const [l] = await sql2!`select code from crm.short_links where url like '%sl-test%'`;
+      const code = l!["code"] as string;
+      const saved = await rpc2!("crm_save_flow", {
+        p_key: "sl_teste",
+        p_name: "teste001",
+        p_trigger_fact: "CHECKOUT_ABANDONED",
+        p_graph: {
+          nodes: [
+            { id: "start", type: "trigger", config: {} },
+            { id: "m", type: "send", config: { template_key: "sl_sms" } },
+          ],
+          edges: [{ source: "start", target: "m", handle: "next" }],
+        },
+      });
+      assert.equal(saved.error, null, saved.error?.message);
+      await sql2!`update crm.flows set status = 'ACTIVE', updated_at = now() + interval '1 minute' where key = 'sl_teste'`;
+      const opened = await rpc2!("crm_open_short_link", { p_code: code });
+      assert.match(String(opened.data), /utm_campaign=carrinho_abandonado_sms&/);
+      // alone (the real flow archived), the test flow is the only one left: it counts
+      await sql2!`update crm.flows set status = 'ARCHIVED' where key = 'sl_flow'`;
+      const alone = await rpc2!("crm_open_short_link", { p_code: code });
+      assert.match(String(alone.data), /utm_campaign=teste001&/);
     });
   },
 );

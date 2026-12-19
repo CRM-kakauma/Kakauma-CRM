@@ -628,7 +628,7 @@ function ImportLegacy({ onDone }: { onDone: () => void }) {
   return (
     <Section
       title="Importar histórico do analytics antigo"
-      description="Lê os webhooks da B4you já guardados no Supabase antigo (VITE_SUPABASE_* do .env) e processa no CRM. Pode rodar quantas vezes quiser: nada é duplicado e eventos antigos não disparam automações."
+      description="Lê as vendas da B4you já guardadas no Supabase do analytics (variáveis VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY) e traz as que faltam para o CRM. Pode rodar quantas vezes quiser: nada é duplicado e nenhum cliente recebe mensagem."
       action={
         <Button size="sm" onClick={run} disabled={running}>
           <Download className="size-4" /> {running ? "Importando…" : "Importar"}
@@ -639,10 +639,7 @@ function ImportLegacy({ onDone }: { onDone: () => void }) {
         <div className="surface flex flex-wrap gap-2 p-3 text-sm">
           <span>{count(progress.read)} lidos</span>
           {Object.entries(progress.counts).map(([k, v]) => (
-            <Pill
-              key={k}
-              tone={k === "PROCESSED" ? "success" : k === "DEAD_LETTER" ? "danger" : "muted"}
-            >
+            <Pill key={k} tone={k === "importado" ? "success" : k === "erro" ? "danger" : "muted"}>
               {STATUS_PT[k] ?? k}: {count(v)}
             </Pill>
           ))}
@@ -880,6 +877,7 @@ const SETTING_PT: Record<string, string> = {
   high_value_net_ltv: "LTV líquido de alto valor (R$)",
   due_grace_days: "Carência de cobrança (dias)",
   max_actions_per_customer_per_day: "Máx. de ações por cliente por dia",
+  whatsapp_daily_limit: "WhatsApp oficial: máx. de pessoas por dia",
   high_frequency_orders_90d: "Pedidos em 90 dias p/ alta frequência",
   default_cycle_days: "Ciclo padrão de assinatura (dias)",
   value_tiers: "Faixas de valor (JSON)",

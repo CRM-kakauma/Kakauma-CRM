@@ -428,6 +428,13 @@
       "when": 1794523468474,
       "tag": "0060_crm_list_templates_fast",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1794527068474,
+      "tag": "0061_crm_wa_daily_limit",
+      "breakpoints": true
     }
   ]
 }

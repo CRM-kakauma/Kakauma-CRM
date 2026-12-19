@@ -11,6 +11,7 @@
 alter table crm.messages add column if not exists wa_sender text;
 
 drop function if exists crm.claim_messages(int);
+drop function if exists crm.claim_messages(int, jsonb);
 create function crm.claim_messages(p_limit int default 100, p_wa_senders jsonb default null)
 returns table (message_id uuid, channel text, purpose text, template_key text, content jsonb, team_text text,
                customer jsonb, flow_key text, is_test boolean, wa_sender text)

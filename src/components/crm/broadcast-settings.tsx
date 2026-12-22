@@ -57,34 +57,75 @@ export function BroadcastSettings({
   const { data: segments = [] } =
     useCrm<{ key: string; name: string; size?: number }[]>("crm_list_segments");
   const s = value.schedule;
-  const [day = "", time = "10:00"] = s.mode === "once" ? s.at.split("T") : ["", s.time];
+  const [day = "", time = "10:00"] =
+    s.mode === "once" ? s.at.split("T") : ["", s.mode === "daily" ? s.time : "10:00"];
   const days = s.mode === "daily" ? (s.days ?? []) : [];
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 
+  const setTurns = (every: number, keys: string[]) =>
+    onChange({
+      ...value,
+      segment: keys[0] ?? "",
+      schedule: { mode: "wa_sent", every, segments: keys },
+    });
+
   return (
     <div className="space-y-4">
-      <div className="grid gap-1.5">
-        <Label>Segmento</Label>
-        <Select value={value.segment} onValueChange={(v) => onChange({ ...value, segment: v })}>
-          <SelectTrigger>
-            <SelectValue placeholder="Escolha quem vai receber" />
-          </SelectTrigger>
-          <SelectContent>
-            {segments.map((g) => (
-              <SelectItem key={g.key} value={g.key}>
-                {g.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <p className="text-[11px] leading-snug text-muted-foreground">
-          Todos que estiverem no segmento na hora do disparo entram no fluxo.
-        </p>
-      </div>
+      {s.mode === "wa_sent" ? (
+        <div className="grid gap-1.5">
+          <Label>Segmentos em rodízio</Label>
+          <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-border p-2">
+            {segments.map((g) => {
+              const turn = s.segments.indexOf(g.key);
+              return (
+                <label key={g.key} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={turn >= 0}
+                    onChange={() =>
+                      setTurns(
+                        s.every,
+                        turn >= 0 ? s.segments.filter((k) => k !== g.key) : [...s.segments, g.key],
+                      )
+                    }
+                  />
+                  <span className="flex-1 truncate">{g.name}</span>
+                  {turn >= 0 && (
+                    <span className="text-xs tabular-nums text-muted-foreground">{turn + 1}º</span>
+                  )}
+                </label>
+              );
+            })}
+          </div>
+          <p className="text-[11px] leading-snug text-muted-foreground">
+            Cada disparo vai para um segmento, na ordem marcada. Depois do último, volta ao
+            primeiro.
+          </p>
+        </div>
+      ) : (
+        <div className="grid gap-1.5">
+          <Label>Segmento</Label>
+          <Select value={value.segment} onValueChange={(v) => onChange({ ...value, segment: v })}>
+            <SelectTrigger>
+              <SelectValue placeholder="Escolha quem vai receber" />
+            </SelectTrigger>
+            <SelectContent>
+              {segments.map((g) => (
+                <SelectItem key={g.key} value={g.key}>
+                  {g.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-[11px] leading-snug text-muted-foreground">
+            Todos que estiverem no segmento na hora do disparo entram no fluxo.
+          </p>
+        </div>
+      )}
 
       <div className="grid gap-1.5">
         <Label>Quando dispara</Label>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           <Choice
             active={s.mode === "once"}
             title="Uma vez"
@@ -103,8 +144,29 @@ export function BroadcastSettings({
               onChange({ ...value, schedule: { mode: "daily", time: time || "10:00" } })
             }
           />
+          <Choice
+            active={s.mode === "wa_sent"}
+            title="Por mensagens"
+            hint="A cada X de WhatsApp"
+            onClick={() =>
+              s.mode !== "wa_sent" && setTurns(10, value.segment ? [value.segment] : [])
+            }
+          />
         </div>
-        {s.mode === "once" ? (
+        {s.mode === "wa_sent" ? (
+          <div className="flex items-center gap-2 text-sm">
+            A cada
+            <Input
+              type="number"
+              min={1}
+              aria-label="Mensagens"
+              className="w-20"
+              value={s.every || ""}
+              onChange={(e) => setTurns(Math.floor(Number(e.target.value)), s.segments)}
+            />
+            mensagens de WhatsApp enviadas
+          </div>
+        ) : s.mode === "once" ? (
           <div className="grid grid-cols-[1fr_7rem] gap-2">
             <Input
               type="date"
@@ -167,13 +229,16 @@ export function BroadcastSettings({
           </>
         )}
         <p className="text-[11px] leading-snug text-muted-foreground">
-          {describeSchedule(s)} (horário de Brasília). Só dispara com o disparo publicado e ativo.
+          {s.mode === "wa_sent"
+            ? "Conta as mensagens que os fluxos enviaram de verdade; testes e as deste disparo não contam. A contagem é conferida a cada 5 min, e cada segmento recebe no máximo um disparo por conferência."
+            : `${describeSchedule(s)} (horário de Brasília).`}{" "}
+          Só dispara com o disparo publicado e ativo.
         </p>
       </div>
 
       <div className="grid gap-1.5">
         <Label>Quantas vezes cada cliente recebe</Label>
-        {(["once_ever", "once_per_journey"] as const).map((a) => (
+        {(["once_ever", "once_per_journey", "every_time"] as const).map((a) => (
           <Choice
             key={a}
             active={value.audience === a}

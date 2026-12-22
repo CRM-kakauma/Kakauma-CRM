@@ -61,7 +61,12 @@ import { CHANNEL_LABEL } from "@/lib/crm-messages";
 import { count, dateTime, pct } from "@/lib/crm-format";
 import { useDebounced } from "@/lib/crm-search";
 import { FLOW_STATUS } from "./flows.index";
-import { BROADCAST_FACT, defaultBroadcast, describeSchedule } from "@/lib/crm-broadcast";
+import {
+  BROADCAST_FACT,
+  defaultBroadcast,
+  describeSchedule,
+  describeSegments,
+} from "@/lib/crm-broadcast";
 import { BroadcastRuns, RunBroadcastNow } from "@/components/crm/broadcast-runs";
 
 export const Route = createFileRoute("/flows/$key")({
@@ -194,8 +199,7 @@ function Builder({ me, initial, isNew }: { me: Me; initial: FlowDoc; isNew: bool
     {},
     { enabled: isBroadcast },
   );
-  const segmentName = (k?: string) =>
-    k ? (segments.find((g) => g.key === k)?.name ?? k) : "Escolha o segmento";
+  const segmentName = (k: string) => segments.find((g) => g.key === k)?.name ?? k;
   const stats = useCrm<Obj>(
     "crm_flow_stats",
     { p_key: initial.key },
@@ -304,7 +308,7 @@ function Builder({ me, initial, isNew }: { me: Me; initial: FlowDoc; isNew: bool
     templates: tplMap,
     triggerFact: settings.trigger_fact,
     triggerText: isBroadcast
-      ? `${segmentName(settings.broadcast?.segment)} · ${describeSchedule(settings.broadcast?.schedule)}`
+      ? `${describeSegments(settings.broadcast, segmentName)} · ${describeSchedule(settings.broadcast?.schedule)}`
       : undefined,
   };
   const path = useMemo(() => {
@@ -602,6 +606,8 @@ function Builder({ me, initial, isNew }: { me: Me; initial: FlowDoc; isNew: bool
           <TabsContent value="runs" className="mt-4">
             <BroadcastRuns
               flowKey={initial.key}
+              active={initial.status === "ACTIVE"}
+              schedule={initial.broadcast?.schedule}
               nextRunAt={initial.status === "ACTIVE" ? (initial.next_run_at ?? null) : null}
             />
           </TabsContent>

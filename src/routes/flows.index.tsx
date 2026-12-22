@@ -389,7 +389,11 @@ function Flows({ me }: { me: Me }) {
                           <span className="truncate">{f.name}</span>
                         </p>
                         <p className="mt-1 text-xs text-muted-foreground">
-                          Para: {f.segment_name ?? "segmento não escolhido"} · {f.steps} etapas
+                          Para:{" "}
+                          {f.broadcast?.schedule.mode === "wa_sent"
+                            ? `${f.broadcast.schedule.segments.length} segmentos em rodízio`
+                            : (f.segment_name ?? "segmento não escolhido")}{" "}
+                          · {f.steps} etapas
                         </p>
                       </div>
                       <Pill tone={FLOW_STATUS[statusOf(f)]?.tone ?? "muted"}>
@@ -418,7 +422,11 @@ function Flows({ me }: { me: Me }) {
                     <div className="mt-2 flex items-center justify-between gap-2">
                       <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
                         <CalendarClock className="size-3.5" />
-                        {scheduled ? `Próximo: ${dateTime(f.next_run_at)}` : "Nada agendado"}
+                        {scheduled
+                          ? `Próximo: ${dateTime(f.next_run_at)}`
+                          : f.status === "ACTIVE" && f.broadcast?.schedule.mode === "wa_sent"
+                            ? "Contando mensagens"
+                            : "Nada agendado"}
                         {last &&
                           ` · último: ${dateTime(last.status === "MISSED" ? last.scheduled_for : last.ran_at)} (${(RUN_STATUS[last.status]?.label ?? last.status).toLowerCase()})`}
                       </p>

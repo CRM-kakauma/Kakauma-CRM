@@ -180,4 +180,91 @@ describe("Disparos", { skip: !sql && "CRM_TEST_DATABASE_URL not set" }, () => {
     const list = (await call("crm_list_flows")) as { key: string; segment_name: string | null }[];
     assert.equal(list.find((f) => f.key === "bc_once")!.segment_name, "Seg disparo");
   });
+
+  test("every N WhatsApp messages sent: the segments take turns", async () => {
+    const KEYS = ["bc_t1", "bc_t2", "bc_t3"];
+    await sql!`delete from crm.segments where key = any(${KEYS})`;
+    for (const k of KEYS) {
+      await sql!`insert into crm.segments (key, name, kind, definition) values (${k}, ${k}, 'manual', '{}')`;
+      await sql!`with c as (insert into crm.customers (full_name) values (${k}) returning customer_id)
+                 insert into crm.segment_members (segment_id, customer_id)
+                 select segment_id, customer_id from crm.segments, c where key = ${k}`;
+    }
+    const exitGraph = {
+      nodes: [GRAPH.nodes[0], { id: "x", type: "exit", config: {} }],
+      edges: [{ source: "start", target: "x", handle: "next" }],
+    };
+    await call("crm_save_flow", {
+      p_key: "bc_wa",
+      p_name: "Por mensagens",
+      p_trigger_fact: "BROADCAST",
+      p_graph: exitGraph,
+    });
+    const set = (schedule: object) =>
+      rpc("crm_set_broadcast", {
+        p_key: "bc_wa",
+        p_segment: "",
+        p_schedule: schedule,
+        p_audience: "every_time",
+      });
+    assert.match(
+      (await set({ mode: "wa_sent", every: 10, segments: [] })).error!.message,
+      /ao menos um/,
+    );
+    assert.match(
+      (await set({ mode: "wa_sent", every: 0, segments: KEYS })).error!.message,
+      /quantas/,
+    );
+    assert.match(
+      (await set({ mode: "wa_sent", every: 10, segments: ["nope"] })).error!.message,
+      /não existe/,
+    );
+    assert.equal((await set({ mode: "wa_sent", every: 10, segments: KEYS })).error, null);
+
+    const send = async (n: number, flow = "bc_jornada", channel = "whatsapp", status = "SENT") => {
+      for (let i = 0; i < n; i++)
+        await sql!`insert into crm.messages (customer_id, flow_id, channel, status, executed_at)
+                   select ${ana}, flow_id, ${channel}, ${status}, clock_timestamp() from crm.flows where key = ${flow}`;
+    };
+    const tick = async () => {
+      const r = (await call("crm_run_due_broadcasts")) as {
+        flow: string;
+        segment: string;
+        enrolled: number;
+      }[];
+      await call("crm_flow_tick", { p_limit: 100 });
+      return r.filter((x) => x.flow === "bc_wa").map((x) => [x.segment, x.enrolled]);
+    };
+    await send(30);
+    assert.deepEqual(await tick(), [], "draft: does not fire nor accumulate");
+    await call("crm_publish_flow", { p_key: "bc_wa" });
+    assert.deepEqual(await tick(), []);
+    await send(9);
+    await send(20, "bc_jornada", "sms");
+    await send(20, "bc_jornada", "whatsapp", "FAILED");
+    await send(20, "bc_wa");
+    assert.deepEqual(await tick(), [], "9 of 10; sms, failures and its own messages do not count");
+    await send(1);
+    assert.deepEqual(await tick(), [["bc_t1", 1]]);
+    assert.deepEqual(await tick(), [], "same messages are not counted twice");
+    await send(25);
+    assert.deepEqual(await tick(), [
+      ["bc_t2", 1],
+      ["bc_t3", 1],
+    ]);
+    await send(5);
+    assert.deepEqual(
+      await tick(),
+      [["bc_t1", 1]],
+      "the 5 left over counted; back to the first, who receives again",
+    );
+    await send(100);
+    assert.equal((await tick()).length, 3, "at most one run per segment at a time");
+    assert.deepEqual(await tick(), []);
+    const runs = (await call("crm_broadcast_runs", { p_key: "bc_wa" })) as {
+      segment_name: string;
+    }[];
+    assert.equal(runs.length, 7);
+    assert.ok(runs.every((r) => KEYS.includes(r.segment_name)));
+  });
 });

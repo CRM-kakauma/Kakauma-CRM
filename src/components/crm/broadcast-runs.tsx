@@ -14,7 +14,12 @@ import {
 } from "@/components/ui/table";
 import { crmCall, useCrm } from "@/lib/crm-api";
 import { count, dateTime } from "@/lib/crm-format";
-import { RUN_STATUS, type BroadcastRun } from "@/lib/crm-broadcast";
+import {
+  RUN_STATUS,
+  describeSchedule,
+  type BroadcastRun,
+  type BroadcastSchedule,
+} from "@/lib/crm-broadcast";
 
 interface RunResult {
   audience: number;
@@ -71,9 +76,13 @@ export function RunBroadcastNow({
 export function BroadcastRuns({
   flowKey,
   nextRunAt,
+  schedule,
+  active,
 }: {
   flowKey: string;
   nextRunAt: string | null;
+  schedule?: BroadcastSchedule | undefined;
+  active: boolean;
 }) {
   const { data, isLoading, error } = useCrm<BroadcastRun[]>(
     "crm_broadcast_runs",
@@ -84,7 +93,9 @@ export function BroadcastRuns({
     <div className="space-y-3">
       <p className="flex items-center gap-2 text-sm">
         <CalendarClock className="size-4 text-primary" />
-        {nextRunAt ? (
+        {active && schedule?.mode === "wa_sent" ? (
+          <span>{describeSchedule(schedule)}, um segmento por vez.</span>
+        ) : nextRunAt ? (
           <>
             Próximo disparo: <strong>{dateTime(nextRunAt)}</strong>
           </>
@@ -105,6 +116,7 @@ export function BroadcastRuns({
             <TableHeader>
               <TableRow>
                 <TableHead>Quando</TableHead>
+                <TableHead>Segmento</TableHead>
                 <TableHead>Situação</TableHead>
                 <TableHead className="text-right">No segmento</TableHead>
                 <TableHead className="text-right">Entraram</TableHead>
@@ -121,6 +133,7 @@ export function BroadcastRuns({
                       <span className="ml-1.5 text-xs text-muted-foreground">manual</span>
                     )}
                   </TableCell>
+                  <TableCell>{r.segment_name ?? "—"}</TableCell>
                   <TableCell>
                     <Pill tone={RUN_STATUS[r.status]?.tone ?? "muted"}>
                       {RUN_STATUS[r.status]?.label ?? r.status}

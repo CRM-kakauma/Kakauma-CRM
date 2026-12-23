@@ -183,7 +183,32 @@ describe(
         String(opened.data),
         /utm_campaign=carrinho_abandonado_whatsapp&utm_content=carrinho_wpp3/,
       );
-      await sql2!`update crm.flows set status = 'ARCHIVED' where key = 'sl_wa_flow'`;
+      // a newer flow (not "teste") reusing the same message does not take the click:
+      // the flow that sent the message the most keeps it
+      const [c] = await sql2!`insert into crm.customers (full_name, email)
+        values ('Link', 'sl-busiest@example.com') returning customer_id`;
+      await sql2!`insert into crm.messages (customer_id, flow_id, channel, template_key, status, executed_at)
+        select ${c!["customer_id"]}, flow_id, 'whatsapp', 'sl_wa', 'SENT', now() - interval '1 hour'
+          from crm.flows where key = 'sl_wa_flow'`;
+      const other = await rpc2!("crm_save_flow", {
+        p_key: "sl_wa_other",
+        p_name: "Disparo extra",
+        p_trigger_fact: "CHECKOUT_ABANDONED",
+        p_graph: {
+          nodes: [
+            { id: "start", type: "trigger", config: {} },
+            { id: "m", type: "send", config: { template_key: "sl_wa" } },
+          ],
+          edges: [{ source: "start", target: "m", handle: "next" }],
+        },
+      });
+      assert.equal(other.error, null, other.error?.message);
+      await sql2!`update crm.flows set status = 'ACTIVE', updated_at = now() + interval '1 minute'
+        where key in ('sl_wa_flow', 'sl_wa_other')`;
+      await sql2!`update crm.flows set updated_at = now() + interval '2 minutes' where key = 'sl_wa_other'`;
+      const busiest = await rpc2!("crm_open_short_link", { p_code: code });
+      assert.match(String(busiest.data), /utm_campaign=carrinho_abandonado_whatsapp&/);
+      await sql2!`update crm.flows set status = 'ARCHIVED' where key in ('sl_wa_flow', 'sl_wa_other')`;
     });
   },
 );

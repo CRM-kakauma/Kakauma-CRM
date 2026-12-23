@@ -225,6 +225,33 @@ describe("WhatsApp daily limit", { skip: !sql && "CRM_TEST_DATABASE_URL not set"
     );
   });
 
+  test("new people are split by each number's share (40% / 60%)", async () => {
+    await sql!`update crm.messages set executed_at = executed_at - interval '25 hours' where status = 'SENT'`;
+    await call("crm_update_setting", { p_key: "whatsapp_daily_limit", p_value: 0 });
+    await sql!`update crm.flows set status = 'ARCHIVED' where key = 'wl_flow2'`;
+    await call("crm_save_flow", {
+      p_key: "wl_flow_share",
+      p_name: "Carrinho divisão",
+      p_trigger_fact: "CHECKOUT_ABANDONED",
+      p_graph: {
+        nodes: [
+          { id: "start", type: "trigger", config: {} },
+          { id: "m", type: "send", config: { template_key: "wl_cart" } },
+        ],
+        edges: [{ source: "start", target: "m", handle: "next" }],
+      },
+    });
+    assert.equal(await call("crm_publish_flow", { p_key: "wl_flow_share" }), 1);
+    const wa = official();
+    for (let i = 0; i < 10; i++) await abandon(`share${i}`, `(31) 96666-10${10 + i}`, "off_share");
+    await runFlows(rpc, wa.opts);
+    assert.equal(wa.sent.length, 10);
+    assert.equal(wa.sent.filter((s) => s.from === "PN1").length, 4);
+    assert.equal(wa.sent.filter((s) => s.from === "PN2").length, 6);
+    await sql!`update crm.flows set status = 'ARCHIVED' where key = 'wl_flow_share'`;
+    await sql!`update crm.flows set status = 'ACTIVE' where key = 'wl_flow2'`;
+  });
+
   test("0 turns the limit off", async () => {
     await call("crm_update_setting", { p_key: "whatsapp_daily_limit", p_value: 0 });
     const evo = evolution();

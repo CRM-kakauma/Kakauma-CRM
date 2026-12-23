@@ -878,6 +878,8 @@ const SETTING_PT: Record<string, string> = {
   due_grace_days: "Carência de cobrança (dias)",
   max_actions_per_customer_per_day: "Máx. de ações por cliente por dia",
   whatsapp_daily_limit: "WhatsApp oficial: máx. de pessoas por dia",
+  whatsapp_share_1: "WhatsApp oficial: % das pessoas novas pelo número 1",
+  whatsapp_share_2: "WhatsApp oficial: % das pessoas novas pelo número 2",
   high_frequency_orders_90d: "Pedidos em 90 dias p/ alta frequência",
   default_cycle_days: "Ciclo padrão de assinatura (dias)",
   value_tiers: "Faixas de valor (JSON)",

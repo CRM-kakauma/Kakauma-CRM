@@ -470,6 +470,13 @@
       "when": 1794545068474,
       "tag": "0066_crm_short_link_busiest_flow",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1794548668474,
+      "tag": "0067_crm_wa_sender_preset",
+      "breakpoints": true
     }
   ]
 }

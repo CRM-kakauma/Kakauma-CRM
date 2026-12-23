@@ -208,6 +208,21 @@ describe("WhatsApp daily limit", { skip: !sql && "CRM_TEST_DATABASE_URL not set"
     await runFlows(rpc, wa.opts);
     assert.equal(wa.sent.length, 4);
     for (const s of wa.sent) assert.equal(s.from, before.get(s.to), `${s.to} stays on its number`);
+
+    // a message queued with a number chosen (a test of number 1) goes by that number
+    const onTwo = wa.sent.find((s) => s.from === "PN2")!;
+    await sql!`update crm.messages set executed_at = executed_at - interval '25 hours' where status = 'SENT'`;
+    await sql!`insert into crm.messages (customer_id, flow_id, channel, template_id, template_key, status, scheduled_for, wa_sender)
+      select customer_id, flow_id, channel, template_id, template_key, 'QUEUED', now(), '1'
+        from crm.messages where channel = 'whatsapp' and status = 'SENT'
+         and right(translate(recipient, '()- +', ''), 8) = right(${onTwo.to}, 8)
+       order by executed_at desc limit 1`;
+    wa.sent.length = 0;
+    await runFlows(rpc, wa.opts);
+    assert.deepEqual(
+      wa.sent.map((s) => [s.from, s.to]),
+      [["PN1", onTwo.to]],
+    );
   });
 
   test("0 turns the limit off", async () => {

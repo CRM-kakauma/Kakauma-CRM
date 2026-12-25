@@ -252,6 +252,84 @@ describe("WhatsApp daily limit", { skip: !sql && "CRM_TEST_DATABASE_URL not set"
     await sql!`update crm.flows set status = 'ACTIVE' where key = 'wl_flow2'`;
   });
 
+  test("abandoned cart of someone who just bought is never sent", async () => {
+    await call("crm_update_setting", { p_key: "whatsapp_daily_limit", p_value: 0 });
+    await sql!`update crm.flows set status = 'ARCHIVED' where key = 'wl_flow2'`;
+    await call("crm_save_flow", {
+      p_key: "wl_flow_buy",
+      p_name: "Carrinho compra",
+      p_trigger_fact: "CHECKOUT_ABANDONED",
+      p_goal_fact: "PURCHASE_PAID",
+      p_graph: {
+        nodes: [
+          { id: "start", type: "trigger", config: {} },
+          { id: "m", type: "send", config: { template_key: "wl_cart" } },
+          { id: "w", type: "wait_event", config: { fact: "PURCHASE_PAID", timeout_hours: 24 } },
+          { id: "m2", type: "send", config: { template_key: "wl_cart" } },
+        ],
+        edges: [
+          { source: "start", target: "m", handle: "next" },
+          { source: "m", target: "w", handle: "next" },
+          { source: "w", target: "m2", handle: "timeout" },
+        ],
+      },
+    });
+    assert.equal(await call("crm_publish_flow", { p_key: "wl_flow_buy" }), 1);
+    // the sale is paid, then the store reports the cart 15 minutes later
+    const paidAt = new Date(Date.now() - 20 * 60_000).toISOString();
+    const r = await ingestWebhook(
+      rpc,
+      "b4you",
+      JSON.stringify(
+        b4("approved-payment", {
+          customer: {
+            id: "cus_Buyer",
+            full_name: "Buyer",
+            email: "buyer@example.com",
+            whatsapp: "(41) 97777-1234",
+          },
+          sale_id: "S_BUY",
+          payment_method: "pix",
+          created_at: paidAt,
+          updated_at: paidAt,
+          paid_at: paidAt,
+          charges: [{ id: "C_BUY", amount: 100 }],
+        }),
+      ),
+    );
+    assert.ok(r.status < 300, JSON.stringify(r.body));
+    await abandon("Buyer", "(41) 97777-1234", "off_buy");
+    const wa = official();
+    await runFlows(rpc, wa.opts);
+    assert.equal(wa.sent.length, 0, "nothing for someone who bought");
+    const [m] = await sql!`select m.status, m.skip_reason, en.status en_status
+      from crm.messages m join crm.flow_enrollments en using (enrollment_id) join crm.flows f on f.flow_id = m.flow_id
+      where f.key = 'wl_flow_buy'`;
+    assert.deepEqual(
+      [m!["status"], m!["skip_reason"], m!["en_status"]],
+      ["SKIPPED", "already_bought", "GOAL"],
+    );
+
+    // a message waiting in the queue when the person reaches the goal is not sent
+    await abandon("Waiter", "(41) 97777-5678", "off_buy");
+    const [w] =
+      await sql!`select en.enrollment_id from crm.flow_enrollments en join crm.customers c using (customer_id)
+      where c.external_customer_id = 'cus_Waiter'`;
+    if (w) {
+      await sql!`update crm.flow_enrollments set status = 'GOAL', exit_reason = 'goal:PURCHASE_PAID' where enrollment_id = ${w["enrollment_id"]}`;
+      await sql!`insert into crm.messages (customer_id, flow_id, enrollment_id, channel, template_id, template_key, status, scheduled_for)
+        select en.customer_id, en.flow_id, en.enrollment_id, 'whatsapp', t.template_id, t.key, 'QUEUED', now()
+          from crm.flow_enrollments en, crm.message_templates t
+         where en.enrollment_id = ${w["enrollment_id"]} and t.key = 'wl_cart'`;
+      await runFlows(rpc, wa.opts);
+      const [g] = await sql!`select status, skip_reason from crm.messages
+        where enrollment_id = ${w["enrollment_id"]} order by created_at desc limit 1`;
+      assert.deepEqual([g!["status"], g!["skip_reason"]], ["SKIPPED", "goal_reached"]);
+    }
+    await sql!`update crm.flows set status = 'ARCHIVED' where key = 'wl_flow_buy'`;
+    await sql!`update crm.flows set status = 'ACTIVE' where key = 'wl_flow2'`;
+  });
+
   test("0 turns the limit off", async () => {
     await call("crm_update_setting", { p_key: "whatsapp_daily_limit", p_value: 0 });
     const evo = evolution();

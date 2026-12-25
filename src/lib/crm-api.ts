@@ -169,6 +169,8 @@ export const SKIP_LABEL: Record<string, string> = {
   cooldown: "intervalo mínimo entre envios",
   daily_cap: "limite diário do cliente",
   repeated_24h: "mesma mensagem já enviada nas últimas 24 h",
+  goal_reached: "cliente já atingiu o objetivo do fluxo (ex.: comprou)",
+  already_bought: "cliente já comprou (carrinho avisado depois da compra)",
   automation_inactive: "automação desligada",
 };
 

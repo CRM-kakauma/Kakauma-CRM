@@ -484,6 +484,13 @@
       "when": 1794552268474,
       "tag": "0068_crm_wa_number_share",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1794555868474,
+      "tag": "0069_crm_cart_skip_buyers",
+      "breakpoints": true
     }
   ]
 }

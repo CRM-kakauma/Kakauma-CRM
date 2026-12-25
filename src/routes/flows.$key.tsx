@@ -997,6 +997,8 @@ export const SKIP_REASON: Record<string, string> = {
   opt_out: "cliente pediu para não receber",
   daily_cap: "limite diário de mensagens",
   repeated_24h: "mesma mensagem já enviada nas últimas 24 h",
+  goal_reached: "cliente já atingiu o objetivo do fluxo (ex.: comprou)",
+  already_bought: "cliente já comprou (carrinho avisado depois da compra)",
   no_contact_for_email: "sem e-mail",
   no_contact_for_sms: "sem telefone",
   no_contact_for_whatsapp: "sem WhatsApp",
